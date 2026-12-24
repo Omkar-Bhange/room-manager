@@ -1,0 +1,29 @@
+# Secrets & local overrides
+application-local.yml
+**/application-local.yml
+.env
+.env.*
+!.env.example
+
+# Maven / Java
+backend/target/
+backend/uploads/
+uploads/
+*.class
+*.log
+*.jar
+*.war
+
+# Flutter (mobile)
+mobile/.dart_tool/
+mobile/.packages
+mobile/build/
+mobile/.flutter-plugins
+mobile/.flutter-plugins-dependencies
+
+# IDE / OS
+.idea/
+*.iml
+.vscode/settings.json
+.DS_Store
+Thumbs.db

@@ -1,0 +1,27 @@
+spring:
+  config:
+    import: ""
+
+  datasource:
+    url: jdbc:h2:mem:roommanager_test;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH
+    username: sa
+    password: ""
+    driver-class-name: org.h2.Driver
+
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: create-drop
+
+  flyway:
+    enabled: false
+
+app:
+  jwt:
+    issuer: room-manager-api-test
+    # Deterministic 256-bit test-only Base64 key (never used outside tests)
+    secret: dGVzdC1vbmx5LWp3dC1zZWNyZXQta2V5LWF0LWxlYXN0LTMyLWJ5dGVzLWxvbmchIQ==
+    access-token-ttl-seconds: 900
+    refresh-token-ttl-days: 30
+  cors:
+    allowed-origins: http://localhost:3000

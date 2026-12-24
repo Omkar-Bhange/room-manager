@@ -1,0 +1,5 @@
+target/
+uploads/
+.git/
+src/main/resources/application-local.yml
+*.log
