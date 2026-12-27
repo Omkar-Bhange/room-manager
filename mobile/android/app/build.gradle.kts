@@ -7,7 +7,7 @@ plugins {
 
 android {
     namespace = "com.roommanager.room_manager"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
