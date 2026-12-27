@@ -1,12 +1,17 @@
 package com.roommanager.ledger.balance.service;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.roommanager.auth.entity.User;
+import com.roommanager.auth.repository.UserRepository;
 import com.roommanager.auth.security.AuthenticatedUser;
 import com.roommanager.ledger.balance.dto.MemberBalanceResponse;
 import com.roommanager.ledger.balance.dto.RoomBalanceDashboardResponse;
@@ -33,6 +38,7 @@ public class BalanceService {
     private final PaymentRepository paymentRepository;
     private final RefundRepository refundRepository;
     private final MemberRepository memberRepository;
+    private final UserRepository userRepository;
     private final RoomAccessService roomAccessService;
 
     public BalanceService(
@@ -41,6 +47,7 @@ public class BalanceService {
             PaymentRepository paymentRepository,
             RefundRepository refundRepository,
             MemberRepository memberRepository,
+            UserRepository userRepository,
             RoomAccessService roomAccessService
     ) {
         this.openingBalanceRepository = openingBalanceRepository;
@@ -48,6 +55,7 @@ public class BalanceService {
         this.paymentRepository = paymentRepository;
         this.refundRepository = refundRepository;
         this.memberRepository = memberRepository;
+        this.userRepository = userRepository;
         this.roomAccessService = roomAccessService;
     }
 
@@ -57,6 +65,15 @@ public class BalanceService {
         Room room = currentMember.getRoom();
 
         List<Member> members = memberRepository.findByRoomIdAndActiveTrueOrderByJoinedAtAsc(roomId);
+        List<UUID> userIds = members.stream().map(Member::getUserId).filter(Objects::nonNull).toList();
+        Map<UUID, String> avatarsByUserId = new HashMap<>();
+        if (!userIds.isEmpty()) {
+            for (User u : userRepository.findAllById(userIds)) {
+                if (u.getAvatarUrl() != null) {
+                    avatarsByUserId.put(u.getId(), u.getAvatarUrl());
+                }
+            }
+        }
         List<OpeningEntry> openings = openingBalanceRepository.findByRoomIdWithMember(roomId).stream()
                 .map(ob -> new OpeningEntry(ob.getMember().getId(), ob.getAmountPaise()))
                 .toList();
@@ -97,6 +114,8 @@ public class BalanceService {
             memberBalances.add(new MemberBalanceResponse(
                     member.getId(),
                     member.getName(),
+                    member.getPhone(),
+                    member.getUserId() != null ? avatarsByUserId.get(member.getUserId()) : null,
                     member.getRole(),
                     member.isInCookingGroup(),
                     member.isUsesDailyParcel(),
@@ -123,9 +142,15 @@ public class BalanceService {
         Member member = roomAccessService.requireActiveMember(roomId, currentUser.id());
         MemberLedgerSummary summary = computeMemberSummary(roomId, member.getId());
 
+        String avatarUrl = member.getUserId() == null
+                ? null
+                : userRepository.findById(member.getUserId()).map(User::getAvatarUrl).orElse(null);
+
         return new MemberBalanceResponse(
                 member.getId(),
                 member.getName(),
+                member.getPhone(),
+                avatarUrl,
                 member.getRole(),
                 member.isInCookingGroup(),
                 member.isUsesDailyParcel(),

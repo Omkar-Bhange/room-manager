@@ -4,6 +4,10 @@ application-local.yml
 .env
 .env.*
 !.env.example
+google-services.json
+**/google-services.json
+*-firebase-adminsdk-*.json
+firebase-service-account.json
 
 # Maven / Java
 backend/target/

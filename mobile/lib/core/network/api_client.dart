@@ -6,6 +6,8 @@ import 'package:flutter/foundation.dart';
 import '../config/app_config.dart';
 import '../storage/token_storage.dart';
 
+enum _RefreshResult { refreshed, unauthorized, transientError }
+
 class ApiException implements Exception {
   ApiException({
     required this.message,
@@ -17,11 +19,22 @@ class ApiException implements Exception {
   final int? statusCode;
   final Map<String, String> fieldErrors;
 
+  bool get isAuthFailure => statusCode == 401 || statusCode == 403;
+
+  bool get isTransient =>
+      statusCode == null ||
+      statusCode == 502 ||
+      statusCode == 503 ||
+      statusCode == 504;
+
   @override
   String toString() => message;
 }
 
-/// Dio HTTP client with automatic Bearer token injection and single-flight JWT refresh.
+/// Dio HTTP client with:
+/// - Automatic Bearer token injection
+/// - Single-flight mutex JWT refresh that ONLY logs out on genuine 401/403 (never on timeout/offline/5xx!)
+/// - Smart wake-up retry helper for free-tier cloud cold starts
 class ApiClient {
   ApiClient({
     required this._tokenStorage,
@@ -30,16 +43,17 @@ class ApiClient {
   })  : dio = Dio(
           BaseOptions(
             baseUrl: baseUrl ?? AppConfig.apiBaseUrl,
-            connectTimeout: const Duration(seconds: 15),
-            receiveTimeout: const Duration(seconds: 20),
+            connectTimeout: const Duration(seconds: 65),
+            receiveTimeout: const Duration(seconds: 65),
+            sendTimeout: const Duration(seconds: 65),
             headers: const {'Content-Type': 'application/json'},
           ),
         ),
         _refreshDio = Dio(
           BaseOptions(
             baseUrl: baseUrl ?? AppConfig.apiBaseUrl,
-            connectTimeout: const Duration(seconds: 15),
-            receiveTimeout: const Duration(seconds: 15),
+            connectTimeout: const Duration(seconds: 65),
+            receiveTimeout: const Duration(seconds: 65),
             headers: const {'Content-Type': 'application/json'},
           ),
         ) {
@@ -61,8 +75,8 @@ class ApiClient {
           final isPublicAuth = _isPublicAuthPath(error.requestOptions.path);
 
           if (status == 401 && !alreadyRetried && !isPublicAuth) {
-            final refreshed = await _tryRefreshSingleFlight();
-            if (refreshed) {
+            final result = await _tryRefreshSingleFlight();
+            if (result == _RefreshResult.refreshed) {
               final newAccess = await _tokenStorage.getAccessToken();
               final req = error.requestOptions;
               req.extra['retried'] = true;
@@ -77,6 +91,17 @@ class ApiClient {
                 handler.next(retryError);
                 return;
               }
+            } else if (result == _RefreshResult.transientError) {
+              // Server woke up mid-refresh or internet blinked: do NOT wipe session!
+              // Return a friendly retryable error without logging the user out.
+              handler.next(
+                DioException(
+                  requestOptions: error.requestOptions,
+                  type: DioExceptionType.connectionTimeout,
+                  error: 'Server is waking up while refreshing your session',
+                ),
+              );
+              return;
             }
           }
           handler.next(error);
@@ -89,28 +114,29 @@ class ApiClient {
   final void Function()? onSessionExpired;
   final Dio dio;
   final Dio _refreshDio;
-  Completer<bool>? _refreshInFlight;
+  Completer<_RefreshResult>? _refreshInFlight;
 
   bool _isPublicAuthPath(String path) =>
+      path.contains('/api/v1/health') ||
       path.contains('/api/v1/auth/login') ||
       path.contains('/api/v1/auth/register') ||
       path.contains('/api/v1/auth/refresh') ||
       path.contains('/api/v1/auth/logout');
 
-  Future<bool> _tryRefreshSingleFlight() async {
+  Future<_RefreshResult> _tryRefreshSingleFlight() async {
     if (_refreshInFlight != null) {
       return _refreshInFlight!.future;
     }
 
-    final completer = Completer<bool>();
+    final completer = Completer<_RefreshResult>();
     _refreshInFlight = completer;
 
     try {
       final refreshToken = await _tokenStorage.getRefreshToken();
       if (refreshToken == null || refreshToken.isEmpty) {
         await _handleExpired();
-        completer.complete(false);
-        return false;
+        completer.complete(_RefreshResult.unauthorized);
+        return _RefreshResult.unauthorized;
       }
 
       final response = await _refreshDio.post<Map<String, dynamic>>(
@@ -123,20 +149,32 @@ class ApiClient {
 
       if (newAccess == null || newRefresh == null) {
         await _handleExpired();
-        completer.complete(false);
-        return false;
+        completer.complete(_RefreshResult.unauthorized);
+        return _RefreshResult.unauthorized;
       }
 
       await _tokenStorage.saveTokens(
         accessToken: newAccess,
         refreshToken: newRefresh,
       );
-      completer.complete(true);
-      return true;
+      completer.complete(_RefreshResult.refreshed);
+      return _RefreshResult.refreshed;
+    } on DioException catch (e) {
+      final status = e.response?.statusCode;
+      // Only expire session when the backend explicitly rejects the refresh token.
+      if (status == 401 || status == 403) {
+        await _handleExpired();
+        completer.complete(_RefreshResult.unauthorized);
+        return _RefreshResult.unauthorized;
+      }
+      if (kDebugMode) {
+        debugPrint('[ApiClient] Transient refresh failure (status=$status, type=${e.type}) — keeping session alive.');
+      }
+      completer.complete(_RefreshResult.transientError);
+      return _RefreshResult.transientError;
     } catch (_) {
-      await _handleExpired();
-      completer.complete(false);
-      return false;
+      completer.complete(_RefreshResult.transientError);
+      return _RefreshResult.transientError;
     } finally {
       _refreshInFlight = null;
     }
@@ -147,17 +185,54 @@ class ApiClient {
     onSessionExpired?.call();
   }
 
+  /// Retries an operation automatically when a free-tier backend is waking up
+  /// (502/503/504, connection error, or timeout). Stops immediately on real 4xx errors.
+  Future<T> runWithWakeUpRetry<T>(
+    Future<T> Function() action, {
+    int maxAttempts = 3,
+    bool retryOnReceiveTimeout = true,
+    void Function(String message)? onStatus,
+  }) async {
+    for (var attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        return await action();
+      } on DioException catch (e) {
+        final status = e.response?.statusCode;
+        final isGatewayColdStart = status == 502 || status == 503 || status == 504;
+        final isConnectIssue = e.type == DioExceptionType.connectionTimeout ||
+            e.type == DioExceptionType.connectionError ||
+            e.type == DioExceptionType.sendTimeout;
+        final isReceiveTimeout = e.type == DioExceptionType.receiveTimeout;
+
+        final shouldRetry = attempt < maxAttempts &&
+            (isGatewayColdStart || isConnectIssue || (retryOnReceiveTimeout && isReceiveTimeout));
+
+        if (!shouldRetry) {
+          throw mapError(e);
+        }
+
+        onStatus?.call(
+          'Waking up server (attempt ${attempt + 1}/$maxAttempts). Please wait…',
+        );
+        await Future<void>.delayed(Duration(seconds: 3 * attempt));
+      }
+    }
+    throw ApiException(message: 'Server is still waking up. Please try again in a moment.');
+  }
+
   static ApiException mapError(Object error) {
     if (error is ApiException) return error;
     if (error is DioException) {
       if (error.type == DioExceptionType.connectionTimeout ||
           error.type == DioExceptionType.receiveTimeout ||
           error.type == DioExceptionType.sendTimeout) {
-        return ApiException(message: 'Connection timed out. Please check your server and internet.');
+        return ApiException(
+          message: 'Server is taking longer than usual to wake up. Please try again in a moment.',
+        );
       }
       if (error.type == DioExceptionType.connectionError) {
         return ApiException(
-          message: 'Cannot reach server at ${AppConfig.apiBaseUrl}. Make sure Spring Boot is running.',
+          message: 'Cannot reach server. Please check your internet connection.',
         );
       }
 

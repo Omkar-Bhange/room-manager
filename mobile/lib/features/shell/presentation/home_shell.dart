@@ -13,6 +13,7 @@ import '../../ledger/presentation/notifications_screen.dart';
 import '../../ledger/presentation/spending_tab.dart';
 import '../../ledger/state/ledger_controller.dart';
 import '../../opening_balances/presentation/opening_balances_screen.dart';
+import '../../profile/presentation/profile_screen.dart';
 import '../../rooms/presentation/room_setup_screen.dart';
 import '../../rooms/state/room_controller.dart';
 
@@ -190,6 +191,19 @@ class _SettingsTab extends StatelessWidget {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(18, 12, 18, 32),
           children: [
+            SectionCard(
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => const ProfileScreen()),
+              ),
+              child: const ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(Icons.person_outline_rounded, color: AppColors.primary),
+                title: Text('My profile', style: TextStyle(fontWeight: FontWeight.w700)),
+                subtitle: Text('Photo, display name, WhatsApp number & password'),
+                trailing: Icon(Icons.chevron_right_rounded),
+              ),
+            ),
+            const SizedBox(height: 10),
             SectionCard(
               onTap: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(builder: (_) => const RoomSetupScreen()),

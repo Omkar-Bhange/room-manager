@@ -129,6 +129,18 @@ class _LoginScreenState extends State<LoginScreen> {
                             isLoading: auth.isBusy,
                             icon: Icons.arrow_forward_rounded,
                           ),
+                          if (auth.isBusy && auth.statusMessage != null) ...[
+                            const SizedBox(height: 12),
+                            Text(
+                              auth.statusMessage!,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.primaryDark,
+                              ),
+                            ),
+                          ],
                         ],
                       ),
                     ),

@@ -59,6 +59,8 @@ class MemberBalance {
   const MemberBalance({
     required this.memberId,
     required this.name,
+    this.phone,
+    this.avatarUrl,
     required this.role,
     required this.inCookingGroup,
     required this.usesDailyParcel,
@@ -68,6 +70,8 @@ class MemberBalance {
 
   final String memberId;
   final String name;
+  final String? phone;
+  final String? avatarUrl;
   final String role;
   final bool inCookingGroup;
   final bool usesDailyParcel;
@@ -77,6 +81,8 @@ class MemberBalance {
   factory MemberBalance.fromJson(Map<String, dynamic> json) => MemberBalance(
         memberId: json['memberId'] as String,
         name: json['name'] as String,
+        phone: json['phone'] as String?,
+        avatarUrl: json['avatarUrl'] as String?,
         role: json['role'] as String,
         inCookingGroup: json['inCookingGroup'] as bool? ?? true,
         usesDailyParcel: json['usesDailyParcel'] as bool? ?? false,

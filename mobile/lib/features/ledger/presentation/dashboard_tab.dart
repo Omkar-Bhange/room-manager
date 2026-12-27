@@ -2,9 +2,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../../core/config/app_config.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/money.dart';
+import '../../../core/utils/whatsapp.dart';
 import '../../../core/widgets/error_banner.dart';
 import '../../../core/widgets/section_card.dart';
 import '../../../core/widgets/status_pill.dart';
@@ -13,6 +15,9 @@ import '../data/ledger_models.dart';
 import '../data/ledger_repository.dart';
 import '../state/ledger_controller.dart';
 import 'add_expense_sheet.dart';
+import 'board_tab.dart';
+import 'duties_screen.dart';
+import 'member_ledger_detail_screen.dart';
 import 'payment_refund_sheets.dart';
 
 class DashboardTab extends StatelessWidget {
@@ -48,7 +53,7 @@ class DashboardTab extends StatelessWidget {
           .read<LedgerRepository>()
           .getMemberWhatsAppSummary(room.id, member.memberId);
       if (text.isNotEmpty) {
-        await SharePlus.instance.share(ShareParams(text: text));
+        await openWhatsAppDirect(phone: member.phone, message: text);
       }
     } on ApiException catch (e) {
       if (context.mounted) {
@@ -98,6 +103,15 @@ class DashboardTab extends StatelessWidget {
               else if (myBalance != null)
                 _MemberHeroCard(
                   balance: myBalance,
+                  onViewStatement: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => MemberLedgerDetailScreen(
+                        roomId: room.id,
+                        memberId: myBalance!.memberId,
+                        memberName: myBalance.name,
+                      ),
+                    ),
+                  ),
                   onPay: () async {
                     final ok = await RecordPaymentSheet.show(context, room: room);
                     if (ok) await onRefresh();
@@ -188,6 +202,57 @@ class DashboardTab extends StatelessWidget {
                 ),
                 const SizedBox(height: 18),
               ],
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: SectionCard(
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(builder: (_) => DutiesScreen(room: room)),
+                      ),
+                      padding: const EdgeInsets.all(14),
+                      child: const Row(
+                        children: [
+                          Icon(Icons.water_drop_outlined, size: 19, color: AppColors.advance),
+                          SizedBox(width: 8),
+                          Flexible(
+                            child: Text(
+                              'Water & Garbage',
+                              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: SectionCard(
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => NoticeBoardAndPollsScreen(room: room),
+                        ),
+                      ),
+                      padding: const EdgeInsets.all(14),
+                      child: const Row(
+                        children: [
+                          Icon(Icons.poll_outlined, size: 19, color: AppColors.parcel),
+                          SizedBox(width: 8),
+                          Flexible(
+                            child: Text(
+                              'Board & Polls',
+                              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 18),
               if (room.isManager) ...[
                 Text('Quick actions', style: Theme.of(context).textTheme.titleMedium),
                 const SizedBox(height: 10),
@@ -280,7 +345,16 @@ class DashboardTab extends StatelessWidget {
                     padding: const EdgeInsets.only(bottom: 10),
                     child: _MemberBalanceCard(
                       member: m,
-                      onTap: () => _shareMemberSummary(context, m),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => MemberLedgerDetailScreen(
+                            roomId: room.id,
+                            memberId: m.memberId,
+                            memberName: m.name,
+                          ),
+                        ),
+                      ),
+                      onWhatsApp: () => _shareMemberSummary(context, m),
                     ),
                   ),
                 ),
@@ -401,11 +475,13 @@ class _ManagerHeroCard extends StatelessWidget {
 class _MemberHeroCard extends StatelessWidget {
   const _MemberHeroCard({
     required this.balance,
+    required this.onViewStatement,
     required this.onPay,
     required this.onWithdrawAdvance,
   });
 
   final MemberBalance balance;
+  final VoidCallback onViewStatement;
   final VoidCallback onPay;
   final VoidCallback onWithdrawAdvance;
 
@@ -462,7 +538,23 @@ class _MemberHeroCard extends StatelessWidget {
               style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w600),
             ),
           ],
-          const SizedBox(height: 16),
+          const SizedBox(height: 10),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: onViewStatement,
+              style: TextButton.styleFrom(
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+              ),
+              icon: const Icon(Icons.receipt_long_rounded, size: 17),
+              label: const Text(
+                'View my detailed statement →',
+                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
           Row(
             children: [
               Expanded(
@@ -539,10 +631,15 @@ class _QuickActionChip extends StatelessWidget {
 }
 
 class _MemberBalanceCard extends StatelessWidget {
-  const _MemberBalanceCard({required this.member, required this.onTap});
+  const _MemberBalanceCard({
+    required this.member,
+    required this.onTap,
+    required this.onWhatsApp,
+  });
 
   final MemberBalance member;
   final VoidCallback onTap;
+  final VoidCallback onWhatsApp;
 
   @override
   Widget build(BuildContext context) {
@@ -552,6 +649,11 @@ class _MemberBalanceCard extends StatelessWidget {
       'ADVANCE_CREDIT' => (AppColors.advance, StatusPill.advance('Advance')),
       _ => (AppColors.settled, StatusPill.settled('Settled')),
     };
+    final fullAvatar = member.avatarUrl == null
+        ? null
+        : (member.avatarUrl!.startsWith('http')
+            ? member.avatarUrl!
+            : '${AppConfig.apiBaseUrl}${member.avatarUrl!}');
 
     return SectionCard(
       onTap: onTap,
@@ -561,10 +663,13 @@ class _MemberBalanceCard extends StatelessWidget {
           CircleAvatar(
             radius: 21,
             backgroundColor: accent.withValues(alpha: 0.12),
-            child: Text(
-              member.name.isNotEmpty ? member.name[0].toUpperCase() : '?',
-              style: TextStyle(fontWeight: FontWeight.w800, color: accent),
-            ),
+            backgroundImage: fullAvatar != null ? NetworkImage(fullAvatar) : null,
+            child: fullAvatar == null
+                ? Text(
+                    member.name.isNotEmpty ? member.name[0].toUpperCase() : '?',
+                    style: TextStyle(fontWeight: FontWeight.w800, color: accent),
+                  )
+                : null,
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -593,24 +698,29 @@ class _MemberBalanceCard extends StatelessWidget {
               ],
             ),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 6),
           Column(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               Text(
                 Money.formatPaise(s.netBalancePaise.abs()),
                 style: TextStyle(
-                  fontSize: 15.5,
+                  fontSize: 15,
                   fontWeight: FontWeight.w800,
                   color: accent,
                   fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
               const Text(
-                'Tap to share',
+                'Details',
                 style: TextStyle(fontSize: 10.5, color: AppColors.textMuted),
               ),
             ],
+          ),
+          IconButton(
+            tooltip: member.phone != null ? 'Direct WhatsApp' : 'Share summary',
+            icon: const Icon(Icons.chat_outlined, size: 19, color: AppColors.settled),
+            onPressed: onWhatsApp,
           ),
         ],
       ),

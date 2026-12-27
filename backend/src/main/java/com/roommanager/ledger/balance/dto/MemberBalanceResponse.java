@@ -8,6 +8,8 @@ import com.roommanager.ledger.model.MemberRole;
 public record MemberBalanceResponse(
         UUID memberId,
         String name,
+        String phone,
+        String avatarUrl,
         MemberRole role,
         boolean inCookingGroup,
         boolean usesDailyParcel,

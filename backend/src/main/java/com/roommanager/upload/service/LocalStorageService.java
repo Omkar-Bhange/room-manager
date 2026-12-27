@@ -9,16 +9,13 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.UrlResource;
 import org.springframework.http.HttpStatus;
-import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
 import com.roommanager.common.error.ApiException;
 import com.roommanager.upload.dto.UploadResponse;
 
-@Service
 public class LocalStorageService implements StorageService {
 
     private static final long MAX_FILE_BYTES = 5L * 1024 * 1024; // 5 MB
@@ -36,7 +33,7 @@ public class LocalStorageService implements StorageService {
 
     private final Path uploadRoot;
 
-    public LocalStorageService(@Value("${app.upload.dir:uploads}") String uploadDir) {
+    public LocalStorageService(String uploadDir) {
         this.uploadRoot = Path.of(uploadDir).toAbsolutePath().normalize();
     }
 

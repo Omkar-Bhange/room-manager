@@ -16,9 +16,14 @@ import com.roommanager.notification.repository.NotificationRepository;
 public class NotificationService {
 
     private final NotificationRepository notificationRepository;
+    private final PushNotificationService pushNotificationService;
 
-    public NotificationService(NotificationRepository notificationRepository) {
+    public NotificationService(
+            NotificationRepository notificationRepository,
+            PushNotificationService pushNotificationService
+    ) {
         this.notificationRepository = notificationRepository;
+        this.pushNotificationService = pushNotificationService;
     }
 
     public void notifyUser(UUID roomId, UUID recipientUserId, String type, String title, String body, UUID referenceId) {
@@ -36,6 +41,7 @@ public class NotificationService {
                 .referenceId(referenceId)
                 .read(false)
                 .build());
+        pushNotificationService.sendToUser(recipientUserId, type, safeTitle, safeBody, referenceId);
     }
 
     @Transactional(readOnly = true)

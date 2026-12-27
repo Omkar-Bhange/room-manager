@@ -9,6 +9,7 @@ class TokenStorage {
   static const _accessTokenKey = 'rm_access_token';
   static const _refreshTokenKey = 'rm_refresh_token';
   static const _lastRoomIdKey = 'rm_last_room_id';
+  static const _cachedUserKey = 'rm_cached_user_json';
 
   final FlutterSecureStorage _secureStorage;
 
@@ -52,13 +53,29 @@ class TokenStorage {
       await Future.wait([
         prefs.remove(_accessTokenKey),
         prefs.remove(_refreshTokenKey),
+        prefs.remove(_cachedUserKey),
       ]);
       return;
     }
     await Future.wait([
       _secureStorage.delete(key: _accessTokenKey),
       _secureStorage.delete(key: _refreshTokenKey),
+      saveCachedUserJson(null),
     ]);
+  }
+
+  Future<void> saveCachedUserJson(String? json) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (json == null) {
+      await prefs.remove(_cachedUserKey);
+    } else {
+      await prefs.setString(_cachedUserKey, json);
+    }
+  }
+
+  Future<String?> getCachedUserJson() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_cachedUserKey);
   }
 
   Future<void> saveLastRoomId(String? roomId) async {

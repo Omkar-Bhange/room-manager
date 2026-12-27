@@ -4,6 +4,7 @@ class UserProfile {
     required this.name,
     required this.email,
     this.phone,
+    this.avatarUrl,
     required this.active,
   });
 
@@ -11,13 +12,24 @@ class UserProfile {
   final String name;
   final String email;
   final String? phone;
+  final String? avatarUrl;
   final bool active;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'email': email,
+        'phone': phone,
+        'avatarUrl': avatarUrl,
+        'active': active,
+      };
 
   factory UserProfile.fromJson(Map<String, dynamic> json) => UserProfile(
         id: json['id'] as String,
         name: json['name'] as String,
         email: json['email'] as String,
         phone: json['phone'] as String?,
+        avatarUrl: json['avatarUrl'] as String?,
         active: json['active'] as bool? ?? true,
       );
 }

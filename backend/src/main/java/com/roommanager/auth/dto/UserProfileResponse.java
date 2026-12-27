@@ -10,6 +10,7 @@ public record UserProfileResponse(
         String name,
         String email,
         String phone,
+        String avatarUrl,
         boolean active,
         Instant lastLoginAt,
         Instant createdAt
@@ -20,6 +21,7 @@ public record UserProfileResponse(
                 user.getName(),
                 user.getEmail(),
                 user.getPhone(),
+                user.getAvatarUrl(),
                 user.isActive(),
                 user.getLastLoginAt(),
                 user.getCreatedAt()

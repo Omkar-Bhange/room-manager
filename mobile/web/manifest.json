@@ -1,11 +1,11 @@
 {
-    "name": "room_manager",
-    "short_name": "room_manager",
+    "name": "RoomLedger",
+    "short_name": "RoomLedger",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#0F2026",
+    "theme_color": "#0D6E6E",
+    "description": "Live room rent, bills, weekly cooking, and daily parcel ledger.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

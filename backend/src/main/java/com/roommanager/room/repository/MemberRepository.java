@@ -23,5 +23,7 @@ public interface MemberRepository extends JpaRepository<Member, UUID> {
     @Query("SELECT m FROM Member m JOIN FETCH m.room WHERE m.userId = :userId AND m.active = TRUE ORDER BY m.joinedAt DESC")
     List<Member> findActiveMembershipsWithRoom(@Param("userId") UUID userId);
 
+    List<Member> findByUserIdAndActiveTrue(UUID userId);
+
     boolean existsByRoomIdAndUserIdAndActiveTrue(UUID roomId, UUID userId);
 }

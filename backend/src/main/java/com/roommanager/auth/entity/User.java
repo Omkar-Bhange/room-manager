@@ -36,6 +36,9 @@ public class User {
     @Column(length = 20)
     private String phone;
 
+    @Column(name = "avatar_url")
+    private String avatarUrl;
+
     @Column(name = "password_hash", nullable = false, length = 255)
     private String passwordHash;
 

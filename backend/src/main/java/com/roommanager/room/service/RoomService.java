@@ -10,6 +10,8 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import com.roommanager.audit.service.AuditLogService;
+import com.roommanager.auth.entity.User;
+import com.roommanager.auth.repository.UserRepository;
 import com.roommanager.auth.security.AuthenticatedUser;
 import com.roommanager.common.error.ApiException;
 import com.roommanager.ledger.model.MemberRole;
@@ -37,17 +39,20 @@ public class RoomService {
 
     private final RoomRepository roomRepository;
     private final MemberRepository memberRepository;
+    private final UserRepository userRepository;
     private final RoomAccessService roomAccessService;
     private final AuditLogService auditLogService;
 
     public RoomService(
             RoomRepository roomRepository,
             MemberRepository memberRepository,
+            UserRepository userRepository,
             RoomAccessService roomAccessService,
             AuditLogService auditLogService
     ) {
         this.roomRepository = roomRepository;
         this.memberRepository = memberRepository;
+        this.userRepository = userRepository;
         this.roomAccessService = roomAccessService;
         this.auditLogService = auditLogService;
     }
@@ -65,10 +70,15 @@ public class RoomService {
                 .build();
         room = roomRepository.save(room);
 
+        User user = userRepository.findById(currentUser.id()).orElse(null);
+        String displayName = user != null ? user.getName() : currentUser.name();
+        String phone = user != null ? user.getPhone() : null;
+
         Member managerMember = Member.builder()
                 .room(room)
                 .userId(currentUser.id())
-                .name(currentUser.name())
+                .name(displayName)
+                .phone(phone)
                 .role(MemberRole.MANAGER)
                 .inCookingGroup(request.managerInCookingGroup() == null || request.managerInCookingGroup())
                 .usesDailyParcel(Boolean.TRUE.equals(request.managerUsesDailyParcel()))
@@ -250,10 +260,12 @@ public class RoomService {
             slot.setUserId(currentUser.id());
             joinedMember = memberRepository.save(slot);
         } else {
+            User user = userRepository.findById(currentUser.id()).orElse(null);
             joinedMember = Member.builder()
                     .room(room)
                     .userId(currentUser.id())
-                    .name(currentUser.name())
+                    .name(user != null ? user.getName() : currentUser.name())
+                    .phone(user != null ? user.getPhone() : null)
                     .role(MemberRole.MEMBER)
                     .inCookingGroup(request.inCookingGroup() == null || request.inCookingGroup())
                     .usesDailyParcel(Boolean.TRUE.equals(request.usesDailyParcel()))
