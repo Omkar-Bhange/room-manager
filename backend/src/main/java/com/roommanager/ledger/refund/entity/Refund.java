@@ -3,6 +3,8 @@ package com.roommanager.ledger.refund.entity;
 import java.time.Instant;
 import java.util.UUID;
 
+import com.roommanager.ledger.model.AccountBucket;
+import com.roommanager.ledger.model.BillingMonthUtil;
 import com.roommanager.ledger.model.PaymentMethod;
 import com.roommanager.ledger.model.RefundType;
 import com.roommanager.ledger.model.TransferStatus;
@@ -52,6 +54,13 @@ public class Refund {
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
+    private AccountBucket bucket;
+
+    @Column(name = "billing_month", length = 7)
+    private String billingMonth;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
     private PaymentMethod method;
 
     @Column(name = "transaction_ref", length = 120)
@@ -97,11 +106,17 @@ public class Refund {
         if (this.refundType == null) {
             this.refundType = RefundType.ADVANCE_WITHDRAWAL;
         }
+        if (this.bucket == null) {
+            this.bucket = AccountBucket.GENERAL;
+        }
         if (this.status == null) {
             this.status = TransferStatus.PENDING;
         }
         if (this.refundedAt == null) {
             this.refundedAt = now;
+        }
+        if (this.billingMonth == null || this.billingMonth.isBlank()) {
+            this.billingMonth = BillingMonthUtil.fromInstant(this.refundedAt);
         }
         if (this.createdAt == null) {
             this.createdAt = now;

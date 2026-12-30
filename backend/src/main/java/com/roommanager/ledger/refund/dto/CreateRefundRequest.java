@@ -3,6 +3,7 @@ package com.roommanager.ledger.refund.dto;
 import java.time.Instant;
 import java.util.UUID;
 
+import com.roommanager.ledger.model.AccountBucket;
 import com.roommanager.ledger.model.PaymentMethod;
 import com.roommanager.ledger.model.RefundType;
 
@@ -19,6 +20,11 @@ public record CreateRefundRequest(
         Long amountPaise,
 
         RefundType refundType,
+
+        AccountBucket bucket,
+
+        @Size(max = 7, message = "Billing month must be YYYY-MM")
+        String billingMonth,
 
         @NotNull(message = "Method is required")
         PaymentMethod method,
@@ -38,6 +44,7 @@ public record CreateRefundRequest(
         Boolean autoVerify
 ) {
     public CreateRefundRequest {
+        billingMonth = billingMonth == null || billingMonth.isBlank() ? null : billingMonth.trim();
         transactionRef = transactionRef == null || transactionRef.isBlank() ? null : transactionRef.trim();
         proofUrl = proofUrl == null || proofUrl.isBlank() ? null : proofUrl.trim();
         reason = reason == null ? null : reason.trim();

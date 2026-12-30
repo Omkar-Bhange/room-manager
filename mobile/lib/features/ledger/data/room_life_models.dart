@@ -30,11 +30,60 @@ class MemberWeekSummary {
       );
 }
 
+class MemberMonthBucketSummary {
+  const MemberMonthBucketSummary({
+    required this.billingMonth,
+    required this.monthLabel,
+    required this.bucket,
+    required this.bucketLabel,
+    required this.openingPaise,
+    required this.chargesPaise,
+    required this.verifiedPaymentsPaise,
+    required this.verifiedRefundsPaise,
+    required this.transfersOutPaise,
+    required this.transfersInPaise,
+    required this.netPaise,
+    required this.isAdvanceMonth,
+  });
+
+  final String billingMonth;
+  final String monthLabel;
+  final String bucket;
+  final String bucketLabel;
+  final int openingPaise;
+  final int chargesPaise;
+  final int verifiedPaymentsPaise;
+  final int verifiedRefundsPaise;
+  final int transfersOutPaise;
+  final int transfersInPaise;
+  final int netPaise;
+  final bool isAdvanceMonth;
+
+  factory MemberMonthBucketSummary.fromJson(Map<String, dynamic> json) =>
+      MemberMonthBucketSummary(
+        billingMonth: json['billingMonth'] as String,
+        monthLabel: json['monthLabel'] as String? ?? json['billingMonth'] as String,
+        bucket: json['bucket'] as String,
+        bucketLabel: json['bucketLabel'] as String? ?? json['bucket'] as String,
+        openingPaise: (json['openingPaise'] as num? ?? 0).toInt(),
+        chargesPaise: (json['chargesPaise'] as num? ?? 0).toInt(),
+        verifiedPaymentsPaise: (json['verifiedPaymentsPaise'] as num? ?? 0).toInt(),
+        verifiedRefundsPaise: (json['verifiedRefundsPaise'] as num? ?? 0).toInt(),
+        transfersOutPaise: (json['transfersOutPaise'] as num? ?? 0).toInt(),
+        transfersInPaise: (json['transfersInPaise'] as num? ?? 0).toInt(),
+        netPaise: (json['netPaise'] as num? ?? 0).toInt(),
+        isAdvanceMonth: json['isAdvanceMonth'] as bool? ?? false,
+      );
+}
+
 class MemberStatementItem {
   const MemberStatementItem({
     required this.id,
     required this.entryType,
     required this.category,
+    this.billingMonth,
+    this.monthLabel,
+    this.isAdvance = false,
     required this.title,
     required this.totalBillPaise,
     required this.memberSharePaise,
@@ -50,6 +99,9 @@ class MemberStatementItem {
   final String id;
   final String entryType;
   final String category;
+  final String? billingMonth;
+  final String? monthLabel;
+  final bool isAdvance;
   final String title;
   final int totalBillPaise;
   final int memberSharePaise;
@@ -65,6 +117,9 @@ class MemberStatementItem {
         id: json['id'] as String,
         entryType: json['entryType'] as String,
         category: json['category'] as String,
+        billingMonth: json['billingMonth'] as String?,
+        monthLabel: json['monthLabel'] as String?,
+        isAdvance: json['isAdvance'] as bool? ?? false,
         title: json['title'] as String,
         totalBillPaise: (json['totalBillPaise'] as num).toInt(),
         memberSharePaise: (json['memberSharePaise'] as num).toInt(),
@@ -89,6 +144,7 @@ class MemberLedgerDetail {
     required this.usesDailyParcel,
     required this.summary,
     required this.weeklyCooking,
+    this.monthlyBreakdown = const [],
     required this.entries,
   });
 
@@ -101,6 +157,7 @@ class MemberLedgerDetail {
   final bool usesDailyParcel;
   final MemberLedgerSummary summary;
   final List<MemberWeekSummary> weeklyCooking;
+  final List<MemberMonthBucketSummary> monthlyBreakdown;
   final List<MemberStatementItem> entries;
 
   factory MemberLedgerDetail.fromJson(Map<String, dynamic> json) => MemberLedgerDetail(
@@ -114,6 +171,9 @@ class MemberLedgerDetail {
         summary: MemberLedgerSummary.fromJson(json['summary'] as Map<String, dynamic>),
         weeklyCooking: (json['weeklyCooking'] as List<dynamic>? ?? const [])
             .map((e) => MemberWeekSummary.fromJson(e as Map<String, dynamic>))
+            .toList(),
+        monthlyBreakdown: (json['monthlyBreakdown'] as List<dynamic>? ?? const [])
+            .map((e) => MemberMonthBucketSummary.fromJson(e as Map<String, dynamic>))
             .toList(),
         entries: (json['entries'] as List<dynamic>? ?? const [])
             .map((e) => MemberStatementItem.fromJson(e as Map<String, dynamic>))

@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../../core/network/api_client.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/utils/bucket_style.dart';
 import '../../../core/utils/money.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/section_card.dart';
@@ -24,7 +25,7 @@ class HistoryTab extends StatefulWidget {
 }
 
 class _HistoryTabState extends State<HistoryTab> {
-  static const _filters = [null, 'EXPENSE', 'PAYMENT', 'REFUND', 'OPENING_BALANCE'];
+  static const _filters = [null, 'EXPENSE', 'PAYMENT', 'TRANSFER', 'REFUND', 'OPENING_BALANCE'];
   String? _selectedType;
 
   Future<void> _applyFilter(String? type) async {
@@ -49,6 +50,8 @@ class _HistoryTabState extends State<HistoryTab> {
           await repo.voidPayment(widget.room.id, entry.id, reason);
         case 'REFUND':
           await repo.voidRefund(widget.room.id, entry.id, reason);
+        case 'TRANSFER':
+          await repo.voidTransfer(widget.room.id, entry.id, reason);
         default:
           return;
       }
@@ -105,7 +108,7 @@ class _HistoryTabState extends State<HistoryTab> {
                           EmptyState(
                             icon: Icons.receipt_long_outlined,
                             title: 'No entries yet',
-                            message: 'Opening balances, expenses, payments, and refunds will appear here chronologically.',
+                            message: 'Opening balances, expenses, payments, transfers, and refunds will appear here chronologically.',
                           ),
                         ],
                       )
@@ -116,6 +119,8 @@ class _HistoryTabState extends State<HistoryTab> {
                           final item = items[idx];
                           final isVoided = item.status == 'VOIDED' || item.status == 'REJECTED';
                           final isPayment = item.entryType == 'PAYMENT';
+                          final isTransfer = item.entryType == 'TRANSFER';
+                          final meta = isTransfer ? null : BucketStyle.of(item.categoryOrSubType);
                           final canVoid = widget.room.isManager &&
                               !isVoided &&
                               item.entryType != 'OPENING_BALANCE';
@@ -131,18 +136,27 @@ class _HistoryTabState extends State<HistoryTab> {
                                     width: 40,
                                     height: 40,
                                     decoration: BoxDecoration(
-                                      color: isPayment ? AppColors.settledSoft : AppColors.primarySoft,
+                                      color: isTransfer
+                                          ? AppColors.primarySoft
+                                          : isPayment
+                                              ? AppColors.settledSoft
+                                              : meta!.softColor,
                                       borderRadius: BorderRadius.circular(12),
                                     ),
                                     child: Icon(
                                       switch (item.entryType) {
                                         'PAYMENT' => Icons.arrow_downward_rounded,
                                         'REFUND' => Icons.currency_exchange_rounded,
+                                        'TRANSFER' => Icons.swap_horiz_rounded,
                                         'OPENING_BALANCE' => Icons.account_balance_outlined,
-                                        _ => Icons.receipt_long_outlined,
+                                        _ => meta!.icon,
                                       },
                                       size: 20,
-                                      color: isPayment ? AppColors.settled : AppColors.primary,
+                                      color: isTransfer
+                                          ? AppColors.primary
+                                          : isPayment
+                                              ? AppColors.settled
+                                              : meta!.color,
                                     ),
                                   ),
                                   const SizedBox(width: 12),
@@ -170,8 +184,16 @@ class _HistoryTabState extends State<HistoryTab> {
                                         const SizedBox(height: 6),
                                         Wrap(
                                           spacing: 6,
+                                          runSpacing: 4,
                                           children: [
-                                            StatusPill.neutral(item.categoryOrSubType),
+                                            StatusPill.neutral(
+                                              isTransfer
+                                                  ? 'TRANSFER'
+                                                  : meta!.shortLabel,
+                                            ),
+                                            if (item.monthLabel != null && item.monthLabel!.isNotEmpty)
+                                              StatusPill.neutral('For ${item.monthLabel}'),
+                                            if (item.isAdvance) StatusPill.advance('ADVANCE'),
                                             if (item.status == 'PENDING')
                                               StatusPill.warning('PENDING')
                                             else if (isVoided)
@@ -194,7 +216,9 @@ class _HistoryTabState extends State<HistoryTab> {
                                           fontWeight: FontWeight.w800,
                                           color: isVoided
                                               ? AppColors.textMuted
-                                              : (isPayment ? AppColors.settled : AppColors.textPrimary),
+                                              : isTransfer
+                                                  ? AppColors.primary
+                                                  : (isPayment ? AppColors.settled : AppColors.textPrimary),
                                           fontFeatures: const [FontFeature.tabularFigures()],
                                         ),
                                       ),

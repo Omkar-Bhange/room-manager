@@ -123,6 +123,9 @@ class _DutiesScreenState extends State<DutiesScreen> {
                           title: 'Water Duty',
                           icon: Icons.water_drop_outlined,
                           accent: AppColors.advance,
+                          canAct: widget.room.isManager ||
+                              _water!.currentTurn?.memberId == widget.room.myMemberId,
+                          isMyTurn: _water!.currentTurn?.memberId == widget.room.myMemberId,
                           onDone: () => _markDone('WATER'),
                           onSkip: () => _skipAbsent('WATER'),
                         ),
@@ -134,6 +137,9 @@ class _DutiesScreenState extends State<DutiesScreen> {
                           title: 'Garbage Cleaning',
                           icon: Icons.delete_outline_rounded,
                           accent: AppColors.cooking,
+                          canAct: widget.room.isManager ||
+                              _garbage!.currentTurn?.memberId == widget.room.myMemberId,
+                          isMyTurn: _garbage!.currentTurn?.memberId == widget.room.myMemberId,
                           onDone: () => _markDone('GARBAGE'),
                           onSkip: () => _skipAbsent('GARBAGE'),
                         ),
@@ -152,6 +158,8 @@ class _DutyCard extends StatelessWidget {
     required this.title,
     required this.icon,
     required this.accent,
+    required this.canAct,
+    required this.isMyTurn,
     required this.onDone,
     required this.onSkip,
   });
@@ -160,6 +168,8 @@ class _DutyCard extends StatelessWidget {
   final String title;
   final IconData icon;
   final Color accent;
+  final bool canAct;
+  final bool isMyTurn;
   final VoidCallback onDone;
   final VoidCallback onSkip;
 
@@ -220,7 +230,15 @@ class _DutyCard extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text('CURRENT TURN', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: AppColors.textMuted)),
+                        Row(
+                          children: [
+                            const Text('CURRENT TURN', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: AppColors.textMuted)),
+                            if (isMyTurn) ...[
+                              const SizedBox(width: 6),
+                              StatusPill.warning('YOUR TURN'),
+                            ],
+                          ],
+                        ),
                         Text(current.name, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
                       ],
                     ),
@@ -229,26 +247,48 @@ class _DutyCard extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: FilledButton.icon(
-                    onPressed: onDone,
-                    style: FilledButton.styleFrom(backgroundColor: accent),
-                    icon: const Icon(Icons.check_rounded, size: 18),
-                    label: const Text('Mark Done', style: TextStyle(fontWeight: FontWeight.w700)),
+            if (canAct)
+              Row(
+                children: [
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: onDone,
+                      style: FilledButton.styleFrom(backgroundColor: accent),
+                      icon: const Icon(Icons.check_rounded, size: 18),
+                      label: const Text('Mark Done', style: TextStyle(fontWeight: FontWeight.w700)),
+                    ),
                   ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: board.queue.length >= 2 ? onSkip : null,
-                    icon: const Icon(Icons.skip_next_rounded, size: 18),
-                    label: const Text('Absent? Next'),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: board.queue.length >= 2 ? onSkip : null,
+                      icon: const Icon(Icons.skip_next_rounded, size: 18),
+                      label: const Text('Absent? Next'),
+                    ),
                   ),
+                ],
+              )
+            else
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                decoration: BoxDecoration(
+                  color: AppColors.surfaceMuted,
+                  borderRadius: BorderRadius.circular(12),
                 ),
-              ],
-            ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.lock_outline_rounded, size: 15, color: AppColors.textMuted),
+                    const SizedBox(width: 7),
+                    Expanded(
+                      child: Text(
+                        'Only ${current.name} or the Manager can update this turn.',
+                        style: const TextStyle(fontSize: 12, color: AppColors.textMuted, fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
           ],
           const SizedBox(height: 14),
           const Text('Queue order', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.textSecondary)),

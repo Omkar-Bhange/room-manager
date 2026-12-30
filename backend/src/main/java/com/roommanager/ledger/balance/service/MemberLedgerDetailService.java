@@ -22,12 +22,15 @@ import com.roommanager.auth.repository.UserRepository;
 import com.roommanager.auth.security.AuthenticatedUser;
 import com.roommanager.common.error.ApiException;
 import com.roommanager.ledger.balance.dto.MemberLedgerDetailResponse;
+import com.roommanager.ledger.balance.dto.MemberLedgerDetailResponse.MemberMonthBucketSummary;
 import com.roommanager.ledger.balance.dto.MemberLedgerDetailResponse.MemberStatementItem;
 import com.roommanager.ledger.balance.dto.MemberLedgerDetailResponse.MemberWeekSummary;
 import com.roommanager.ledger.engine.MemberLedgerSummary;
 import com.roommanager.ledger.expense.entity.Expense;
 import com.roommanager.ledger.expense.entity.ExpenseSplit;
 import com.roommanager.ledger.expense.repository.ExpenseSplitRepository;
+import com.roommanager.ledger.model.AccountBucket;
+import com.roommanager.ledger.model.BillingMonthUtil;
 import com.roommanager.ledger.model.ExpenseCategory;
 import com.roommanager.ledger.model.ExpenseStatus;
 import com.roommanager.ledger.model.TransferStatus;
@@ -37,6 +40,8 @@ import com.roommanager.ledger.payment.entity.Payment;
 import com.roommanager.ledger.payment.repository.PaymentRepository;
 import com.roommanager.ledger.refund.entity.Refund;
 import com.roommanager.ledger.refund.repository.RefundRepository;
+import com.roommanager.ledger.transfer.entity.CategoryTransfer;
+import com.roommanager.ledger.transfer.repository.CategoryTransferRepository;
 import com.roommanager.room.entity.Member;
 import com.roommanager.room.repository.MemberRepository;
 import com.roommanager.room.service.RoomAccessService;
@@ -51,6 +56,7 @@ public class MemberLedgerDetailService {
     private final ExpenseSplitRepository expenseSplitRepository;
     private final PaymentRepository paymentRepository;
     private final RefundRepository refundRepository;
+    private final CategoryTransferRepository transferRepository;
     private final RoomAccessService roomAccessService;
 
     public MemberLedgerDetailService(
@@ -61,6 +67,7 @@ public class MemberLedgerDetailService {
             ExpenseSplitRepository expenseSplitRepository,
             PaymentRepository paymentRepository,
             RefundRepository refundRepository,
+            CategoryTransferRepository transferRepository,
             RoomAccessService roomAccessService
     ) {
         this.balanceService = balanceService;
@@ -70,12 +77,12 @@ public class MemberLedgerDetailService {
         this.expenseSplitRepository = expenseSplitRepository;
         this.paymentRepository = paymentRepository;
         this.refundRepository = refundRepository;
+        this.transferRepository = transferRepository;
         this.roomAccessService = roomAccessService;
     }
 
     @Transactional(readOnly = true)
     public MemberLedgerDetailResponse getDetail(UUID roomId, UUID memberId, AuthenticatedUser currentUser) {
-        // Any active room member can inspect detailed ledgers for 100% transparency.
         roomAccessService.requireActiveMember(roomId, currentUser.id());
         Member member = memberRepository.findByIdAndRoomId(memberId, roomId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Member not found in this room"));
@@ -90,8 +97,8 @@ public class MemberLedgerDetailService {
         List<ExpenseSplit> mySplits = expenseSplitRepository.findByRoomIdAndMemberIdWithExpenseAndMember(roomId, memberId);
         List<Payment> payments = paymentRepository.findByRoomIdAndMemberIdWithMember(roomId, memberId);
         List<Refund> refunds = refundRepository.findByRoomIdAndMemberIdWithMember(roomId, memberId);
+        List<CategoryTransfer> transfers = transferRepository.findByRoomIdAndMemberIdWithMember(roomId, memberId);
 
-        // Split count map for every expense this member participated in
         Map<UUID, Integer> splitCounts = new HashMap<>();
         if (!mySplits.isEmpty()) {
             List<UUID> expenseIds = mySplits.stream().map(s -> s.getExpense().getId()).distinct().toList();
@@ -102,13 +109,24 @@ public class MemberLedgerDetailService {
 
         List<MemberStatementItem> entries = new ArrayList<>();
         Map<LocalDate, long[]> weekStats = new LinkedHashMap<>(); // [charged, outOfPocketCredit, count]
+        // Key: "YYYY-MM|BUCKET" -> [opening, charges, verifiedPay, verifiedRef, transfersOut, transfersIn]
+        Map<String, long[]> monthBucketStats = new HashMap<>();
 
         for (OpeningBalance ob : openings) {
+            AccountBucket bucket = AccountBucket.fromOpening(ob.getCategory());
+            String month = ob.getBillingMonth() != null && !ob.getBillingMonth().isBlank()
+                    ? ob.getBillingMonth()
+                    : BillingMonthUtil.fromDate(ob.getAsOfDate());
+            monthBucketStats.computeIfAbsent(monthKey(month, bucket), ignored -> new long[6])[0] += ob.getAmountPaise();
+
             entries.add(new MemberStatementItem(
                     ob.getId(),
                     "OPENING_BALANCE",
-                    ob.getCategory().name(),
-                    "Opening Balance (" + ob.getCategory() + ")",
+                    bucket.name(),
+                    month,
+                    BillingMonthUtil.displayLabel(month),
+                    BillingMonthUtil.isFutureMonth(month),
+                    "Opening Balance (" + bucket.label() + ")",
                     Math.abs(ob.getAmountPaise()),
                     Math.abs(ob.getAmountPaise()),
                     ob.getAmountPaise(),
@@ -124,10 +142,20 @@ public class MemberLedgerDetailService {
         for (ExpenseSplit s : mySplits) {
             Expense e = s.getExpense();
             boolean active = e.getStatus() == ExpenseStatus.ACTIVE;
+            AccountBucket bucket = AccountBucket.fromExpense(e.getCategory());
+            String month = BillingMonthUtil.fromPeriodLabelOrDate(e.getPeriodLabel(), e.getExpenseDate());
+
+            if (active) {
+                monthBucketStats.computeIfAbsent(monthKey(month, bucket), ignored -> new long[6])[1] += s.getShareAmountPaise();
+            }
+
             entries.add(new MemberStatementItem(
                     e.getId(),
                     "EXPENSE",
-                    e.getCategory().name(),
+                    bucket.name(),
+                    month,
+                    BillingMonthUtil.displayLabel(month),
+                    BillingMonthUtil.isFutureMonth(month),
                     e.getTitle(),
                     e.getTotalAmountPaise(),
                     s.getShareAmountPaise(),
@@ -149,16 +177,33 @@ public class MemberLedgerDetailService {
 
         for (Payment p : payments) {
             boolean verified = p.getStatus() == TransferStatus.VERIFIED;
+            AccountBucket bucket = AccountBucket.fromPayment(p.getBucket());
+            String month = p.getBillingMonth() != null && !p.getBillingMonth().isBlank()
+                    ? p.getBillingMonth()
+                    : BillingMonthUtil.fromInstant(p.getPaidAt());
+            boolean isAdvance = BillingMonthUtil.isFutureMonth(month);
+
+            if (verified) {
+                monthBucketStats.computeIfAbsent(monthKey(month, bucket), ignored -> new long[6])[2] += p.getAmountPaise();
+            }
+
             String note = switch (p.getStatus()) {
                 case REJECTED -> p.getRejectionReason();
                 case VOIDED -> p.getVoidReason();
                 default -> p.getNote();
             };
+            String title = isAdvance
+                    ? "Advance Payment · " + bucket.label() + " (" + p.getMethod() + ")"
+                    : "Payment · " + bucket.label() + " (" + p.getMethod() + ")";
+
             entries.add(new MemberStatementItem(
                     p.getId(),
                     "PAYMENT",
-                    p.getBucket().name(),
-                    "Payment (" + p.getMethod() + ")",
+                    bucket.name(),
+                    month,
+                    BillingMonthUtil.displayLabel(month),
+                    isAdvance,
+                    title,
                     p.getAmountPaise(),
                     p.getAmountPaise(),
                     verified ? -p.getAmountPaise() : 0L,
@@ -169,7 +214,7 @@ public class MemberLedgerDetailService {
                     p.getPaidAt().atZone(ZoneOffset.UTC).toLocalDate(),
                     p.getPaidAt()
             ));
-            // Track out-of-pocket cooking credits inside the member's weekly cooking summary!
+
             if (verified && p.getNote() != null && p.getNote().startsWith("Out-of-pocket purchase:")) {
                 LocalDate paidDate = p.getPaidAt().atZone(ZoneOffset.UTC).toLocalDate();
                 LocalDate wkStart = paidDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
@@ -180,6 +225,15 @@ public class MemberLedgerDetailService {
 
         for (Refund r : refunds) {
             boolean verified = r.getStatus() == TransferStatus.VERIFIED;
+            AccountBucket bucket = r.getBucket() != null ? r.getBucket() : AccountBucket.GENERAL;
+            String month = r.getBillingMonth() != null && !r.getBillingMonth().isBlank()
+                    ? r.getBillingMonth()
+                    : BillingMonthUtil.fromInstant(r.getRefundedAt());
+
+            if (verified) {
+                monthBucketStats.computeIfAbsent(monthKey(month, bucket), ignored -> new long[6])[3] += r.getAmountPaise();
+            }
+
             String note = switch (r.getStatus()) {
                 case REJECTED -> r.getRejectionReason();
                 case VOIDED -> r.getVoidReason();
@@ -188,8 +242,11 @@ public class MemberLedgerDetailService {
             entries.add(new MemberStatementItem(
                     r.getId(),
                     "REFUND",
-                    r.getRefundType().name(),
-                    "Refund / Payout (" + r.getMethod() + ")",
+                    bucket.name(),
+                    month,
+                    BillingMonthUtil.displayLabel(month),
+                    false,
+                    "Refund · " + bucket.label() + " (" + r.getMethod() + ")",
                     r.getAmountPaise(),
                     r.getAmountPaise(),
                     verified ? r.getAmountPaise() : 0L,
@@ -199,6 +256,40 @@ public class MemberLedgerDetailService {
                     r.getProofUrl(),
                     r.getRefundedAt().atZone(ZoneOffset.UTC).toLocalDate(),
                     r.getRefundedAt()
+            ));
+        }
+
+        for (CategoryTransfer t : transfers) {
+            boolean active = t.getStatus() == ExpenseStatus.ACTIVE;
+            String fromMonth = t.getFromMonth() != null && !t.getFromMonth().isBlank()
+                    ? t.getFromMonth()
+                    : BillingMonthUtil.fromDate(t.getTransferDate());
+            String toMonth = t.getToMonth() != null && !t.getToMonth().isBlank()
+                    ? t.getToMonth()
+                    : BillingMonthUtil.fromDate(t.getTransferDate());
+
+            if (active) {
+                monthBucketStats.computeIfAbsent(monthKey(fromMonth, t.getFromBucket()), ignored -> new long[6])[4] += t.getAmountPaise();
+                monthBucketStats.computeIfAbsent(monthKey(toMonth, t.getToBucket()), ignored -> new long[6])[5] += t.getAmountPaise();
+            }
+
+            entries.add(new MemberStatementItem(
+                    t.getId(),
+                    "TRANSFER",
+                    t.getFromBucket().name() + "->" + t.getToBucket().name(),
+                    toMonth,
+                    BillingMonthUtil.displayLabel(toMonth),
+                    false,
+                    "Transfer: " + t.getFromBucket().label() + " → " + t.getToBucket().label(),
+                    t.getAmountPaise(),
+                    t.getAmountPaise(),
+                    0L, // internal transfer does not change total net balance
+                    1,
+                    t.getStatus().name(),
+                    active ? t.getNote() : t.getVoidReason(),
+                    null,
+                    t.getTransferDate(),
+                    t.getCreatedAt()
             ));
         }
 
@@ -220,6 +311,32 @@ public class MemberLedgerDetailService {
             ));
         }
 
+        List<MemberMonthBucketSummary> monthlyBreakdown = new ArrayList<>(monthBucketStats.size());
+        for (Map.Entry<String, long[]> entry : monthBucketStats.entrySet()) {
+            String[] parts = entry.getKey().split("\\|");
+            String month = parts[0];
+            AccountBucket bucket = AccountBucket.valueOf(parts[1]);
+            long[] a = entry.getValue();
+            long net = a[0] + a[1] - a[2] + a[3] + a[4] - a[5];
+            monthlyBreakdown.add(new MemberMonthBucketSummary(
+                    month,
+                    BillingMonthUtil.displayLabel(month),
+                    bucket,
+                    bucket.label(),
+                    a[0],
+                    a[1],
+                    a[2],
+                    a[3],
+                    a[4],
+                    a[5],
+                    net,
+                    BillingMonthUtil.isFutureMonth(month)
+            ));
+        }
+        monthlyBreakdown.sort(Comparator
+                .comparing(MemberMonthBucketSummary::billingMonth).reversed()
+                .thenComparingInt(m -> m.bucket().ordinal()));
+
         return new MemberLedgerDetailResponse(
                 member.getId(),
                 member.getName(),
@@ -230,8 +347,13 @@ public class MemberLedgerDetailService {
                 member.isUsesDailyParcel(),
                 summary,
                 weeklyCooking,
+                monthlyBreakdown,
                 entries
         );
+    }
+
+    private static String monthKey(String month, AccountBucket bucket) {
+        return month + "|" + bucket.name();
     }
 
     private static String isoWeekLabel(LocalDate weekStart) {

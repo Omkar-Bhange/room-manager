@@ -4,12 +4,15 @@ import 'package:intl/intl.dart';
 import '../../../core/network/api_client.dart';
 import '../data/ledger_models.dart';
 import '../data/ledger_repository.dart';
+import '../data/room_life_models.dart';
+import '../data/room_life_repository.dart';
 import '../data/spending_models.dart';
 
 class LedgerController extends ChangeNotifier {
-  LedgerController({required this._repo});
+  LedgerController({required this._repo, this._roomLifeRepo});
 
   final LedgerRepository _repo;
+  final RoomLifeRepository? _roomLifeRepo;
 
   RoomBalanceDashboard? _dashboard;
   SpendingSummary? _spending;
@@ -18,6 +21,8 @@ class LedgerController extends ChangeNotifier {
   List<RefundItem> _pendingRefunds = const [];
   List<LedgerTimelineEntry> _timeline = const [];
   List<AppNotification> _notifications = const [];
+  DutyBoard? _waterDuty;
+  DutyBoard? _garbageDuty;
   int _unreadCount = 0;
 
   bool _isLoading = false;
@@ -30,10 +35,15 @@ class LedgerController extends ChangeNotifier {
   List<RefundItem> get pendingRefunds => _pendingRefunds;
   List<LedgerTimelineEntry> get timeline => _timeline;
   List<AppNotification> get notifications => _notifications;
+  DutyBoard? get waterDuty => _waterDuty;
+  DutyBoard? get garbageDuty => _garbageDuty;
   int get unreadCount => _unreadCount;
   int get pendingApprovalCount => _pendingPayments.length + _pendingRefunds.length;
   bool get isLoading => _isLoading;
   String? get error => _error;
+
+  bool isMyWaterTurn(String memberId) => _waterDuty?.currentTurn?.memberId == memberId;
+  bool isMyGarbageTurn(String memberId) => _garbageDuty?.currentTurn?.memberId == memberId;
 
   void reset() {
     _dashboard = null;
@@ -43,6 +53,8 @@ class LedgerController extends ChangeNotifier {
     _pendingRefunds = const [];
     _timeline = const [];
     _notifications = const [];
+    _waterDuty = null;
+    _garbageDuty = null;
     _unreadCount = 0;
     _error = null;
     _isLoading = false;
@@ -60,6 +72,19 @@ class LedgerController extends ChangeNotifier {
         _repo.getTimeline(roomId).then((t) => _timeline = t),
         _repo.getUnreadNotificationCount().then((c) => _unreadCount = c),
       ];
+      if (_roomLifeRepo != null) {
+        final life = _roomLifeRepo;
+        futures.add(() async {
+          try {
+            _waterDuty = await life.getDutyBoard(roomId, 'WATER');
+          } catch (_) {}
+        }());
+        futures.add(() async {
+          try {
+            _garbageDuty = await life.getDutyBoard(roomId, 'GARBAGE');
+          } catch (_) {}
+        }());
+      }
       if (isManager) {
         futures.add(_repo.getPendingPayments(roomId).then((p) => _pendingPayments = p));
         futures.add(_repo.getPendingRefunds(roomId).then((r) => _pendingRefunds = r));

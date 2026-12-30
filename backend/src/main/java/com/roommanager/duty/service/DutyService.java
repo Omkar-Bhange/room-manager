@@ -23,6 +23,7 @@ import com.roommanager.duty.entity.DutyLog;
 import com.roommanager.duty.entity.DutyQueueEntry;
 import com.roommanager.duty.repository.DutyLogRepository;
 import com.roommanager.duty.repository.DutyQueueRepository;
+import com.roommanager.ledger.model.MemberRole;
 import com.roommanager.notification.service.NotificationService;
 import com.roommanager.room.entity.Member;
 import com.roommanager.room.repository.MemberRepository;
@@ -61,14 +62,17 @@ public class DutyService {
 
     @Transactional
     public DutyBoardResponse markDone(UUID roomId, String rawType, String note, LocalDate dutyDate, AuthenticatedUser currentUser) {
-        roomAccessService.requireActiveMember(roomId, currentUser.id());
+        Member actor = roomAccessService.requireActiveMember(roomId, currentUser.id());
         String dutyType = normalizeType(rawType);
         List<DutyQueueEntry> queue = ensureAndSyncQueue(roomId, dutyType);
         if (queue.isEmpty()) {
             throw new ApiException(HttpStatus.CONFLICT, "No active members in the duty queue");
         }
 
-        DutyQueueEntry head = queue.removeFirst();
+        DutyQueueEntry head = queue.getFirst();
+        requireTurnOwnerOrManager(actor, head.getMember(), dutyType);
+
+        queue.removeFirst();
         queue.add(head);
         renumber(queue);
         queueRepository.saveAll(queue);
@@ -115,7 +119,7 @@ public class DutyService {
             LocalDate dutyDate,
             AuthenticatedUser currentUser
     ) {
-        roomAccessService.requireActiveMember(roomId, currentUser.id());
+        Member actor = roomAccessService.requireActiveMember(roomId, currentUser.id());
         String dutyType = normalizeType(rawType);
         List<DutyQueueEntry> queue = ensureAndSyncQueue(roomId, dutyType);
         if (queue.size() < 2) {
@@ -123,6 +127,7 @@ public class DutyService {
         }
 
         DutyQueueEntry absent = queue.get(0);
+        requireTurnOwnerOrManager(actor, absent.getMember(), dutyType);
         DutyQueueEntry cover = queue.get(1);
 
         if (moveAbsentToBack) {
@@ -268,6 +273,18 @@ public class DutyService {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Duty type must be WATER or GARBAGE");
         }
         return upper;
+    }
+
+    private static void requireTurnOwnerOrManager(Member actor, Member assignedMember, String dutyType) {
+        boolean isManager = actor.getRole() == MemberRole.MANAGER;
+        boolean isOwner = actor.getId().equals(assignedMember.getId());
+        if (!isManager && !isOwner) {
+            throw new ApiException(
+                    HttpStatus.FORBIDDEN,
+                    "Only " + assignedMember.getName() + " or the room Manager can update this "
+                            + label(dutyType).toLowerCase(Locale.ROOT) + " duty turn"
+            );
+        }
     }
 
     private static String label(String dutyType) {

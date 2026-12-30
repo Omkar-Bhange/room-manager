@@ -18,6 +18,8 @@ import com.roommanager.ledger.expense.entity.ExpenseSplit;
 import com.roommanager.ledger.expense.repository.ExpenseRepository;
 import com.roommanager.ledger.expense.repository.ExpenseSplitRepository;
 import com.roommanager.ledger.history.dto.LedgerTimelineItem;
+import com.roommanager.ledger.model.AccountBucket;
+import com.roommanager.ledger.model.BillingMonthUtil;
 import com.roommanager.ledger.model.ExpenseStatus;
 import com.roommanager.ledger.model.TransferStatus;
 import com.roommanager.ledger.opening.entity.OpeningBalance;
@@ -26,6 +28,8 @@ import com.roommanager.ledger.payment.entity.Payment;
 import com.roommanager.ledger.payment.repository.PaymentRepository;
 import com.roommanager.ledger.refund.entity.Refund;
 import com.roommanager.ledger.refund.repository.RefundRepository;
+import com.roommanager.ledger.transfer.entity.CategoryTransfer;
+import com.roommanager.ledger.transfer.repository.CategoryTransferRepository;
 import com.roommanager.room.service.RoomAccessService;
 
 @Service
@@ -36,6 +40,7 @@ public class LedgerHistoryService {
     private final ExpenseSplitRepository expenseSplitRepository;
     private final PaymentRepository paymentRepository;
     private final RefundRepository refundRepository;
+    private final CategoryTransferRepository transferRepository;
     private final RoomAccessService roomAccessService;
 
     public LedgerHistoryService(
@@ -44,6 +49,7 @@ public class LedgerHistoryService {
             ExpenseSplitRepository expenseSplitRepository,
             PaymentRepository paymentRepository,
             RefundRepository refundRepository,
+            CategoryTransferRepository transferRepository,
             RoomAccessService roomAccessService
     ) {
         this.openingBalanceRepository = openingBalanceRepository;
@@ -51,6 +57,7 @@ public class LedgerHistoryService {
         this.expenseSplitRepository = expenseSplitRepository;
         this.paymentRepository = paymentRepository;
         this.refundRepository = refundRepository;
+        this.transferRepository = transferRepository;
         this.roomAccessService = roomAccessService;
     }
 
@@ -77,11 +84,18 @@ public class LedgerHistoryService {
                 if (!matchesStatus(normalizedStatus, status)) {
                     continue;
                 }
+                AccountBucket bucket = AccountBucket.fromOpening(ob.getCategory());
+                String month = ob.getBillingMonth() != null && !ob.getBillingMonth().isBlank()
+                        ? ob.getBillingMonth()
+                        : BillingMonthUtil.fromDate(ob.getAsOfDate());
                 items.add(new LedgerTimelineItem(
                         ob.getId(),
                         "OPENING_BALANCE",
-                        "Opening Balance (" + ob.getCategory() + ")",
-                        ob.getCategory().name(),
+                        "Opening Balance (" + bucket.label() + ")",
+                        bucket.name(),
+                        month,
+                        BillingMonthUtil.displayLabel(month),
+                        BillingMonthUtil.isFutureMonth(month),
                         ob.getMember().getId(),
                         ob.getMember().getName(),
                         Math.abs(ob.getAmountPaise()),
@@ -102,12 +116,16 @@ public class LedgerHistoryService {
                     if (!matchesStatus(normalizedStatus, status)) {
                         continue;
                     }
+                    String month = BillingMonthUtil.fromPeriodLabelOrDate(e.getPeriodLabel(), e.getExpenseDate());
                     long effect = e.getStatus() == ExpenseStatus.ACTIVE ? e.getTotalAmountPaise() : 0L;
                     items.add(new LedgerTimelineItem(
                             e.getId(),
                             "EXPENSE",
                             e.getTitle(),
-                            e.getCategory().name(),
+                            AccountBucket.fromExpense(e.getCategory()).name(),
+                            month,
+                            BillingMonthUtil.displayLabel(month),
+                            BillingMonthUtil.isFutureMonth(month),
                             null,
                             null,
                             e.getTotalAmountPaise(),
@@ -131,12 +149,16 @@ public class LedgerHistoryService {
                     if (!matchesStatus(normalizedStatus, status)) {
                         continue;
                     }
+                    String month = BillingMonthUtil.fromPeriodLabelOrDate(e.getPeriodLabel(), e.getExpenseDate());
                     long effect = e.getStatus() == ExpenseStatus.ACTIVE ? s.getShareAmountPaise() : 0L;
                     items.add(new LedgerTimelineItem(
                             e.getId(),
                             "EXPENSE",
                             e.getTitle(),
-                            e.getCategory().name(),
+                            AccountBucket.fromExpense(e.getCategory()).name(),
+                            month,
+                            BillingMonthUtil.displayLabel(month),
+                            BillingMonthUtil.isFutureMonth(month),
                             s.getMember().getId(),
                             s.getMember().getName(),
                             s.getShareAmountPaise(),
@@ -157,17 +179,28 @@ public class LedgerHistoryService {
                 if (!matchesStatus(normalizedStatus, status)) {
                     continue;
                 }
+                AccountBucket bucket = AccountBucket.fromPayment(p.getBucket());
+                String month = p.getBillingMonth() != null && !p.getBillingMonth().isBlank()
+                        ? p.getBillingMonth()
+                        : BillingMonthUtil.fromInstant(p.getPaidAt());
+                boolean isAdvance = BillingMonthUtil.isFutureMonth(month);
                 long effect = p.getStatus() == TransferStatus.VERIFIED ? -p.getAmountPaise() : 0L;
                 String note = switch (p.getStatus()) {
                     case REJECTED -> p.getRejectionReason();
                     case VOIDED -> p.getVoidReason();
                     default -> p.getNote();
                 };
+                String title = isAdvance
+                        ? "Advance · " + bucket.label() + " (" + p.getMethod() + ")"
+                        : "Payment · " + bucket.label() + " (" + p.getMethod() + ")";
                 items.add(new LedgerTimelineItem(
                         p.getId(),
                         "PAYMENT",
-                        "Payment (" + p.getMethod() + ")",
-                        p.getBucket().name(),
+                        title,
+                        bucket.name(),
+                        month,
+                        BillingMonthUtil.displayLabel(month),
+                        isAdvance,
                         p.getMember().getId(),
                         p.getMember().getName(),
                         p.getAmountPaise(),
@@ -187,6 +220,10 @@ public class LedgerHistoryService {
                 if (!matchesStatus(normalizedStatus, status)) {
                     continue;
                 }
+                AccountBucket bucket = r.getBucket() != null ? r.getBucket() : AccountBucket.GENERAL;
+                String month = r.getBillingMonth() != null && !r.getBillingMonth().isBlank()
+                        ? r.getBillingMonth()
+                        : BillingMonthUtil.fromInstant(r.getRefundedAt());
                 long effect = r.getStatus() == TransferStatus.VERIFIED ? r.getAmountPaise() : 0L;
                 String note = switch (r.getStatus()) {
                     case REJECTED -> r.getRejectionReason();
@@ -196,8 +233,11 @@ public class LedgerHistoryService {
                 items.add(new LedgerTimelineItem(
                         r.getId(),
                         "REFUND",
-                        "Refund / Payout (" + r.getMethod() + ")",
-                        r.getRefundType().name(),
+                        "Refund · " + bucket.label() + " (" + r.getMethod() + ")",
+                        bucket.name(),
+                        month,
+                        BillingMonthUtil.displayLabel(month),
+                        false,
                         r.getMember().getId(),
                         r.getMember().getName(),
                         r.getAmountPaise(),
@@ -206,6 +246,38 @@ public class LedgerHistoryService {
                         note,
                         r.getProofUrl(),
                         r.getRefundedAt()
+                ));
+            }
+        }
+
+        if (matchesType(normalizedType, "TRANSFER")) {
+            List<CategoryTransfer> transfers = memberId == null
+                    ? transferRepository.findByRoomIdWithMember(roomId)
+                    : transferRepository.findByRoomIdAndMemberIdWithMember(roomId, memberId);
+            for (CategoryTransfer t : transfers) {
+                String status = t.getStatus().name();
+                if (!matchesStatus(normalizedStatus, status)) {
+                    continue;
+                }
+                String month = t.getToMonth() != null && !t.getToMonth().isBlank()
+                        ? t.getToMonth()
+                        : BillingMonthUtil.fromDate(t.getTransferDate());
+                items.add(new LedgerTimelineItem(
+                        t.getId(),
+                        "TRANSFER",
+                        "Transfer: " + t.getFromBucket().label() + " → " + t.getToBucket().label(),
+                        t.getFromBucket().name() + "->" + t.getToBucket().name(),
+                        month,
+                        BillingMonthUtil.displayLabel(month),
+                        false,
+                        t.getMember().getId(),
+                        t.getMember().getName(),
+                        t.getAmountPaise(),
+                        0L,
+                        status,
+                        t.getStatus() == ExpenseStatus.VOIDED ? t.getVoidReason() : t.getNote(),
+                        null,
+                        t.getCreatedAt()
                 ));
             }
         }

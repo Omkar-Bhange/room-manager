@@ -12,8 +12,11 @@ import com.roommanager.audit.service.AuditLogService;
 import com.roommanager.auth.security.AuthenticatedUser;
 import com.roommanager.common.error.ApiException;
 import com.roommanager.ledger.balance.service.BalanceService;
+import com.roommanager.ledger.engine.BucketBalanceSummary;
 import com.roommanager.ledger.engine.MemberLedgerSummary;
 import com.roommanager.ledger.engine.MoneyFormatter;
+import com.roommanager.ledger.model.AccountBucket;
+import com.roommanager.ledger.model.BillingMonthUtil;
 import com.roommanager.ledger.model.MemberRole;
 import com.roommanager.ledger.model.RefundType;
 import com.roommanager.ledger.model.TransferStatus;
@@ -69,11 +72,22 @@ public class RefundService {
         }
 
         RefundType refundType = request.refundType() != null ? request.refundType() : RefundType.ADVANCE_WITHDRAWAL;
+        AccountBucket bucket = request.bucket() != null ? request.bucket() : AccountBucket.GENERAL;
         if (refundType == RefundType.ADVANCE_WITHDRAWAL) {
-            ensureSufficientAdvanceCredit(roomId, targetMember, request.amountPaise());
+            ensureSufficientAdvanceCredit(roomId, targetMember, bucket, request.amountPaise());
         }
 
         Instant now = Instant.now();
+        Instant refundedAt = request.refundedAt() != null ? request.refundedAt() : now;
+        String billingMonth;
+        try {
+            billingMonth = BillingMonthUtil.normalizeOrDefault(
+                    request.billingMonth(),
+                    BillingMonthUtil.fromInstant(refundedAt)
+            );
+        } catch (IllegalArgumentException ex) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, ex.getMessage());
+        }
         boolean verifyImmediately = isManager && !Boolean.FALSE.equals(request.autoVerify());
         TransferStatus status = verifyImmediately ? TransferStatus.VERIFIED : TransferStatus.PENDING;
 
@@ -82,12 +96,14 @@ public class RefundService {
                 .member(targetMember)
                 .amountPaise(request.amountPaise())
                 .refundType(refundType)
+                .bucket(bucket)
+                .billingMonth(billingMonth)
                 .method(request.method())
                 .transactionRef(request.transactionRef())
                 .proofUrl(request.proofUrl())
                 .status(status)
                 .reason(request.reason())
-                .refundedAt(request.refundedAt() != null ? request.refundedAt() : now)
+                .refundedAt(refundedAt)
                 .requestedBy(currentUser.id())
                 .verifiedAt(verifyImmediately ? now : null)
                 .verifiedBy(verifyImmediately ? currentUser.id() : null)
@@ -101,6 +117,7 @@ public class RefundService {
                 refund.getId(),
                 verifyImmediately ? "VERIFIED" : "REQUESTED",
                 refundType + " of " + MoneyFormatter.formatInr(refund.getAmountPaise())
+                        + " from " + bucket.label() + " [" + BillingMonthUtil.displayLabel(billingMonth) + "]"
                         + " for " + targetMember.getName() + " via " + refund.getMethod()
                         + " (" + status + "). Reason: " + refund.getReason()
         );
@@ -164,7 +181,7 @@ public class RefundService {
         }
 
         if (refund.getRefundType() == RefundType.ADVANCE_WITHDRAWAL) {
-            ensureSufficientAdvanceCredit(roomId, refund.getMember(), refund.getAmountPaise());
+            ensureSufficientAdvanceCredit(roomId, refund.getMember(), refund.getBucket(), refund.getAmountPaise());
         }
 
         refund.setStatus(TransferStatus.VERIFIED);
@@ -271,15 +288,23 @@ public class RefundService {
         return RefundResponse.from(refund);
     }
 
-    private void ensureSufficientAdvanceCredit(UUID roomId, Member member, long requestedAmountPaise) {
+    private void ensureSufficientAdvanceCredit(UUID roomId, Member member, AccountBucket bucket, long requestedAmountPaise) {
         MemberLedgerSummary summary = balanceService.computeMemberSummary(roomId, member.getId());
-        if (requestedAmountPaise > summary.advanceCreditPaise()) {
+        long bucketAdvance = summary.bucketBalances().stream()
+                .filter(b -> b.bucket() == bucket)
+                .mapToLong(BucketBalanceSummary::advanceCreditPaise)
+                .findFirst()
+                .orElse(0L);
+        if (requestedAmountPaise > bucketAdvance) {
+            String hint = summary.totalBucketAdvancePaise() > 0 && bucketAdvance == 0
+                    ? " Your advance credit is in another category (" + MoneyFormatter.formatInr(summary.totalBucketAdvancePaise())
+                      + " total across other accounts). Select the matching account or ask Manager to transfer."
+                    : " Manager may use TEMPORARY_PAYOUT if lending extra money.";
             throw new ApiException(
                     HttpStatus.CONFLICT,
                     "Requested withdrawal (" + MoneyFormatter.formatInr(requestedAmountPaise)
-                            + ") exceeds available advance credit ("
-                            + MoneyFormatter.formatInr(summary.advanceCreditPaise())
-                            + "). Manager may use TEMPORARY_PAYOUT if lending extra money."
+                            + ") exceeds available advance credit in " + bucket.label() + " ("
+                            + MoneyFormatter.formatInr(bucketAdvance) + ")." + hint
             );
         }
     }

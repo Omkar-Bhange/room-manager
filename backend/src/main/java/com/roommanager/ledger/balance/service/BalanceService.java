@@ -20,11 +20,15 @@ import com.roommanager.ledger.engine.LedgerCalculator.OpeningEntry;
 import com.roommanager.ledger.engine.LedgerCalculator.PaymentEntry;
 import com.roommanager.ledger.engine.LedgerCalculator.RefundEntry;
 import com.roommanager.ledger.engine.LedgerCalculator.SplitEntry;
+import com.roommanager.ledger.engine.LedgerCalculator.TransferEntry;
 import com.roommanager.ledger.engine.MemberLedgerSummary;
 import com.roommanager.ledger.expense.repository.ExpenseSplitRepository;
+import com.roommanager.ledger.model.AccountBucket;
+import com.roommanager.ledger.model.ExpenseStatus;
 import com.roommanager.ledger.opening.repository.OpeningBalanceRepository;
 import com.roommanager.ledger.payment.repository.PaymentRepository;
 import com.roommanager.ledger.refund.repository.RefundRepository;
+import com.roommanager.ledger.transfer.repository.CategoryTransferRepository;
 import com.roommanager.room.entity.Member;
 import com.roommanager.room.entity.Room;
 import com.roommanager.room.repository.MemberRepository;
@@ -37,6 +41,7 @@ public class BalanceService {
     private final ExpenseSplitRepository expenseSplitRepository;
     private final PaymentRepository paymentRepository;
     private final RefundRepository refundRepository;
+    private final CategoryTransferRepository transferRepository;
     private final MemberRepository memberRepository;
     private final UserRepository userRepository;
     private final RoomAccessService roomAccessService;
@@ -46,6 +51,7 @@ public class BalanceService {
             ExpenseSplitRepository expenseSplitRepository,
             PaymentRepository paymentRepository,
             RefundRepository refundRepository,
+            CategoryTransferRepository transferRepository,
             MemberRepository memberRepository,
             UserRepository userRepository,
             RoomAccessService roomAccessService
@@ -54,6 +60,7 @@ public class BalanceService {
         this.expenseSplitRepository = expenseSplitRepository;
         this.paymentRepository = paymentRepository;
         this.refundRepository = refundRepository;
+        this.transferRepository = transferRepository;
         this.memberRepository = memberRepository;
         this.userRepository = userRepository;
         this.roomAccessService = roomAccessService;
@@ -75,7 +82,11 @@ public class BalanceService {
             }
         }
         List<OpeningEntry> openings = openingBalanceRepository.findByRoomIdWithMember(roomId).stream()
-                .map(ob -> new OpeningEntry(ob.getMember().getId(), ob.getAmountPaise()))
+                .map(ob -> new OpeningEntry(
+                        ob.getMember().getId(),
+                        AccountBucket.fromOpening(ob.getCategory()),
+                        ob.getAmountPaise()
+                ))
                 .toList();
         List<SplitEntry> splits = expenseSplitRepository.findByRoomIdWithExpenseAndMember(roomId).stream()
                 .map(s -> new SplitEntry(
@@ -86,10 +97,29 @@ public class BalanceService {
                 ))
                 .toList();
         List<PaymentEntry> payments = paymentRepository.findByRoomIdWithMember(roomId).stream()
-                .map(p -> new PaymentEntry(p.getMember().getId(), p.getAmountPaise(), p.getStatus()))
+                .map(p -> new PaymentEntry(
+                        p.getMember().getId(),
+                        AccountBucket.fromPayment(p.getBucket()),
+                        p.getAmountPaise(),
+                        p.getStatus()
+                ))
                 .toList();
         List<RefundEntry> refunds = refundRepository.findByRoomIdWithMember(roomId).stream()
-                .map(r -> new RefundEntry(r.getMember().getId(), r.getAmountPaise(), r.getStatus()))
+                .map(r -> new RefundEntry(
+                        r.getMember().getId(),
+                        r.getBucket() != null ? r.getBucket() : AccountBucket.GENERAL,
+                        r.getAmountPaise(),
+                        r.getStatus()
+                ))
+                .toList();
+        List<TransferEntry> transfers = transferRepository.findByRoomIdWithMember(roomId).stream()
+                .map(t -> new TransferEntry(
+                        t.getMember().getId(),
+                        t.getFromBucket(),
+                        t.getToBucket(),
+                        t.getAmountPaise(),
+                        t.getStatus() == ExpenseStatus.ACTIVE
+                ))
                 .toList();
 
         long totalToCollect = 0L;
@@ -104,7 +134,8 @@ public class BalanceService {
                     openings,
                     splits,
                     payments,
-                    refunds
+                    refunds,
+                    transfers
             );
             totalToCollect += summary.amountDuePaise();
             totalAdvanceCredit += summary.advanceCreditPaise();
@@ -163,7 +194,11 @@ public class BalanceService {
     public MemberLedgerSummary computeMemberSummary(UUID roomId, UUID memberId) {
         List<OpeningEntry> openings = openingBalanceRepository.findByRoomIdAndMemberIdWithMember(roomId, memberId)
                 .stream()
-                .map(ob -> new OpeningEntry(ob.getMember().getId(), ob.getAmountPaise()))
+                .map(ob -> new OpeningEntry(
+                        ob.getMember().getId(),
+                        AccountBucket.fromOpening(ob.getCategory()),
+                        ob.getAmountPaise()
+                ))
                 .toList();
         List<SplitEntry> splits = expenseSplitRepository
                 .findByRoomIdAndMemberIdWithExpenseAndMember(roomId, memberId)
@@ -177,13 +212,33 @@ public class BalanceService {
                 .toList();
         List<PaymentEntry> payments = paymentRepository.findByRoomIdAndMemberIdWithMember(roomId, memberId)
                 .stream()
-                .map(p -> new PaymentEntry(p.getMember().getId(), p.getAmountPaise(), p.getStatus()))
+                .map(p -> new PaymentEntry(
+                        p.getMember().getId(),
+                        AccountBucket.fromPayment(p.getBucket()),
+                        p.getAmountPaise(),
+                        p.getStatus()
+                ))
                 .toList();
         List<RefundEntry> refunds = refundRepository.findByRoomIdAndMemberIdWithMember(roomId, memberId)
                 .stream()
-                .map(r -> new RefundEntry(r.getMember().getId(), r.getAmountPaise(), r.getStatus()))
+                .map(r -> new RefundEntry(
+                        r.getMember().getId(),
+                        r.getBucket() != null ? r.getBucket() : AccountBucket.GENERAL,
+                        r.getAmountPaise(),
+                        r.getStatus()
+                ))
+                .toList();
+        List<TransferEntry> transfers = transferRepository.findByRoomIdAndMemberIdWithMember(roomId, memberId)
+                .stream()
+                .map(t -> new TransferEntry(
+                        t.getMember().getId(),
+                        t.getFromBucket(),
+                        t.getToBucket(),
+                        t.getAmountPaise(),
+                        t.getStatus() == ExpenseStatus.ACTIVE
+                ))
                 .toList();
 
-        return LedgerCalculator.computeMemberSummary(memberId, openings, splits, payments, refunds);
+        return LedgerCalculator.computeMemberSummary(memberId, openings, splits, payments, refunds, transfers);
     }
 }

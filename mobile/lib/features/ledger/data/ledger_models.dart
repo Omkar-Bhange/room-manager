@@ -1,3 +1,54 @@
+class BucketBalanceSummary {
+  const BucketBalanceSummary({
+    required this.bucket,
+    required this.label,
+    required this.openingBalancePaise,
+    required this.chargesPaise,
+    required this.verifiedPaymentsPaise,
+    required this.pendingPaymentsPaise,
+    required this.verifiedRefundsPaise,
+    required this.pendingRefundsPaise,
+    required this.transfersOutPaise,
+    required this.transfersInPaise,
+    required this.netBalancePaise,
+    required this.amountDuePaise,
+    required this.advanceCreditPaise,
+    required this.balanceStatus,
+  });
+
+  final String bucket;
+  final String label;
+  final int openingBalancePaise;
+  final int chargesPaise;
+  final int verifiedPaymentsPaise;
+  final int pendingPaymentsPaise;
+  final int verifiedRefundsPaise;
+  final int pendingRefundsPaise;
+  final int transfersOutPaise;
+  final int transfersInPaise;
+  final int netBalancePaise;
+  final int amountDuePaise;
+  final int advanceCreditPaise;
+  final String balanceStatus; // OWES | SETTLED | ADVANCE_CREDIT
+
+  factory BucketBalanceSummary.fromJson(Map<String, dynamic> json) => BucketBalanceSummary(
+        bucket: json['bucket'] as String,
+        label: json['label'] as String? ?? json['bucket'] as String,
+        openingBalancePaise: (json['openingBalancePaise'] as num? ?? 0).toInt(),
+        chargesPaise: (json['chargesPaise'] as num? ?? 0).toInt(),
+        verifiedPaymentsPaise: (json['verifiedPaymentsPaise'] as num? ?? 0).toInt(),
+        pendingPaymentsPaise: (json['pendingPaymentsPaise'] as num? ?? 0).toInt(),
+        verifiedRefundsPaise: (json['verifiedRefundsPaise'] as num? ?? 0).toInt(),
+        pendingRefundsPaise: (json['pendingRefundsPaise'] as num? ?? 0).toInt(),
+        transfersOutPaise: (json['transfersOutPaise'] as num? ?? 0).toInt(),
+        transfersInPaise: (json['transfersInPaise'] as num? ?? 0).toInt(),
+        netBalancePaise: (json['netBalancePaise'] as num? ?? 0).toInt(),
+        amountDuePaise: (json['amountDuePaise'] as num? ?? 0).toInt(),
+        advanceCreditPaise: (json['advanceCreditPaise'] as num? ?? 0).toInt(),
+        balanceStatus: json['balanceStatus'] as String? ?? 'SETTLED',
+      );
+}
+
 class MemberLedgerSummary {
   const MemberLedgerSummary({
     required this.memberId,
@@ -12,10 +63,15 @@ class MemberLedgerSummary {
     required this.pendingPaymentsPaise,
     required this.verifiedRefundsPaise,
     required this.pendingRefundsPaise,
+    this.transfersOutPaise = 0,
+    this.transfersInPaise = 0,
     required this.netBalancePaise,
     required this.amountDuePaise,
     required this.advanceCreditPaise,
+    this.totalBucketDuePaise = 0,
+    this.totalBucketAdvancePaise = 0,
     required this.balanceStatus,
+    this.bucketBalances = const [],
   });
 
   final String memberId;
@@ -30,10 +86,26 @@ class MemberLedgerSummary {
   final int pendingPaymentsPaise;
   final int verifiedRefundsPaise;
   final int pendingRefundsPaise;
+  final int transfersOutPaise;
+  final int transfersInPaise;
   final int netBalancePaise;
   final int amountDuePaise;
   final int advanceCreditPaise;
+  final int totalBucketDuePaise;
+  final int totalBucketAdvancePaise;
   final String balanceStatus; // OWES | SETTLED | ADVANCE_CREDIT
+  final List<BucketBalanceSummary> bucketBalances;
+
+  BucketBalanceSummary? bucketOf(String key) {
+    for (final b in bucketBalances) {
+      if (b.bucket == key) return b;
+    }
+    return null;
+  }
+
+  /// True when the member simultaneously owes in one category (e.g. Cooking)
+  /// AND holds advance credit in another category (e.g. Room Rent).
+  bool get hasMixedBalances => totalBucketDuePaise > 0 && totalBucketAdvancePaise > 0;
 
   factory MemberLedgerSummary.fromJson(Map<String, dynamic> json) => MemberLedgerSummary(
         memberId: json['memberId'] as String,
@@ -48,10 +120,18 @@ class MemberLedgerSummary {
         pendingPaymentsPaise: (json['pendingPaymentsPaise'] as num).toInt(),
         verifiedRefundsPaise: (json['verifiedRefundsPaise'] as num).toInt(),
         pendingRefundsPaise: (json['pendingRefundsPaise'] as num).toInt(),
+        transfersOutPaise: (json['transfersOutPaise'] as num? ?? 0).toInt(),
+        transfersInPaise: (json['transfersInPaise'] as num? ?? 0).toInt(),
         netBalancePaise: (json['netBalancePaise'] as num).toInt(),
         amountDuePaise: (json['amountDuePaise'] as num).toInt(),
         advanceCreditPaise: (json['advanceCreditPaise'] as num).toInt(),
+        totalBucketDuePaise: (json['totalBucketDuePaise'] as num? ?? json['amountDuePaise'] as num).toInt(),
+        totalBucketAdvancePaise:
+            (json['totalBucketAdvancePaise'] as num? ?? json['advanceCreditPaise'] as num).toInt(),
         balanceStatus: json['balanceStatus'] as String,
+        bucketBalances: (json['bucketBalances'] as List<dynamic>? ?? const [])
+            .map((e) => BucketBalanceSummary.fromJson(e as Map<String, dynamic>))
+            .toList(),
       );
 }
 
@@ -137,6 +217,7 @@ class PaymentItem {
     required this.memberName,
     required this.amountPaise,
     required this.bucket,
+    this.billingMonth,
     required this.method,
     this.transactionRef,
     this.proofUrl,
@@ -153,6 +234,7 @@ class PaymentItem {
   final String memberName;
   final int amountPaise;
   final String bucket;
+  final String? billingMonth;
   final String method;
   final String? transactionRef;
   final String? proofUrl;
@@ -169,6 +251,7 @@ class PaymentItem {
         memberName: json['memberName'] as String,
         amountPaise: (json['amountPaise'] as num).toInt(),
         bucket: json['bucket'] as String,
+        billingMonth: json['billingMonth'] as String?,
         method: json['method'] as String,
         transactionRef: json['transactionRef'] as String?,
         proofUrl: json['proofUrl'] as String?,
@@ -188,6 +271,8 @@ class RefundItem {
     required this.memberName,
     required this.amountPaise,
     required this.refundType,
+    this.bucket = 'GENERAL',
+    this.billingMonth,
     required this.method,
     this.transactionRef,
     this.proofUrl,
@@ -204,6 +289,8 @@ class RefundItem {
   final String memberName;
   final int amountPaise;
   final String refundType;
+  final String bucket;
+  final String? billingMonth;
   final String method;
   final String? transactionRef;
   final String? proofUrl;
@@ -220,6 +307,8 @@ class RefundItem {
         memberName: json['memberName'] as String,
         amountPaise: (json['amountPaise'] as num).toInt(),
         refundType: json['refundType'] as String,
+        bucket: json['bucket'] as String? ?? 'GENERAL',
+        billingMonth: json['billingMonth'] as String?,
         method: json['method'] as String,
         transactionRef: json['transactionRef'] as String?,
         proofUrl: json['proofUrl'] as String?,
@@ -237,6 +326,9 @@ class LedgerTimelineEntry {
     required this.entryType,
     required this.title,
     required this.categoryOrSubType,
+    this.billingMonth,
+    this.monthLabel,
+    this.isAdvance = false,
     this.memberId,
     this.memberName,
     required this.amountPaise,
@@ -251,6 +343,9 @@ class LedgerTimelineEntry {
   final String entryType;
   final String title;
   final String categoryOrSubType;
+  final String? billingMonth;
+  final String? monthLabel;
+  final bool isAdvance;
   final String? memberId;
   final String? memberName;
   final int amountPaise;
@@ -265,6 +360,9 @@ class LedgerTimelineEntry {
         entryType: json['entryType'] as String,
         title: json['title'] as String,
         categoryOrSubType: json['categoryOrSubType'] as String,
+        billingMonth: json['billingMonth'] as String?,
+        monthLabel: json['monthLabel'] as String?,
+        isAdvance: json['isAdvance'] as bool? ?? false,
         memberId: json['memberId'] as String?,
         memberName: json['memberName'] as String?,
         amountPaise: (json['amountPaise'] as num).toInt(),

@@ -12,6 +12,7 @@ import com.roommanager.common.error.ApiException;
 import com.roommanager.ledger.balance.dto.MemberBalanceResponse;
 import com.roommanager.ledger.balance.dto.RoomBalanceDashboardResponse;
 import com.roommanager.ledger.balance.service.BalanceService;
+import com.roommanager.ledger.engine.BucketBalanceSummary;
 import com.roommanager.ledger.engine.MemberLedgerSummary;
 import com.roommanager.ledger.engine.MoneyFormatter;
 import com.roommanager.room.entity.Member;
@@ -73,6 +74,20 @@ public class WhatsAppSummaryService {
         sb.append("Verified Paid: -").append(MoneyFormatter.formatInr(s.verifiedPaymentsPaise())).append("\n");
         if (s.verifiedRefundsPaise() > 0) {
             sb.append("Advance Refunds / Payouts: +").append(MoneyFormatter.formatInr(s.verifiedRefundsPaise())).append("\n");
+        }
+        if (s.bucketBalances() != null && !s.bucketBalances().isEmpty()) {
+            sb.append("\n*Account-wise Balance:*\n");
+            for (BucketBalanceSummary b : s.bucketBalances()) {
+                if (b.netBalancePaise() == 0 && b.chargesPaise() == 0 && b.verifiedPaymentsPaise() == 0) {
+                    continue;
+                }
+                String state = switch (b.balanceStatus()) {
+                    case OWES -> "Due " + MoneyFormatter.formatInr(b.amountDuePaise());
+                    case ADVANCE_CREDIT -> "Advance " + MoneyFormatter.formatInr(b.advanceCreditPaise());
+                    case SETTLED -> "Settled";
+                };
+                sb.append("• ").append(b.label()).append(": ").append(state).append("\n");
+            }
         }
         sb.append("\n*Net Status: ").append(formatStatus(s)).append("*");
         return sb.toString();

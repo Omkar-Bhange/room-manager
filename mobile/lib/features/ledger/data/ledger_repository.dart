@@ -127,6 +127,7 @@ class LedgerRepository {
     String? memberId,
     required int amountPaise,
     required String bucket,
+    String? billingMonth,
     required String method,
     String? transactionRef,
     String? proofUrl,
@@ -140,6 +141,7 @@ class LedgerRepository {
           'memberId': ?memberId,
           'amountPaise': amountPaise,
           'bucket': bucket,
+          'billingMonth': ?billingMonth,
           'method': method,
           'transactionRef': ?transactionRef,
           'proofUrl': ?proofUrl,
@@ -198,6 +200,8 @@ class LedgerRepository {
     String? memberId,
     required int amountPaise,
     required String refundType,
+    String bucket = 'GENERAL',
+    String? billingMonth,
     required String method,
     required String reason,
     String? transactionRef,
@@ -211,12 +215,53 @@ class LedgerRepository {
           'memberId': ?memberId,
           'amountPaise': amountPaise,
           'refundType': refundType,
+          'bucket': bucket,
+          'billingMonth': ?billingMonth,
           'method': method,
           'reason': reason.trim(),
           'transactionRef': ?transactionRef,
           'proofUrl': ?proofUrl,
           'autoVerify': ?autoVerify,
         },
+      );
+    } catch (e) {
+      throw ApiClient.mapError(e);
+    }
+  }
+
+  Future<void> createTransfer({
+    required String roomId,
+    required String memberId,
+    required String fromBucket,
+    required String toBucket,
+    required int amountPaise,
+    String? fromMonth,
+    String? toMonth,
+    required String note,
+  }) async {
+    try {
+      await _api.dio.post<Map<String, dynamic>>(
+        '/api/v1/rooms/$roomId/transfers',
+        data: {
+          'memberId': memberId,
+          'fromBucket': fromBucket,
+          'toBucket': toBucket,
+          'amountPaise': amountPaise,
+          'fromMonth': ?fromMonth,
+          'toMonth': ?toMonth,
+          'note': note.trim(),
+        },
+      );
+    } catch (e) {
+      throw ApiClient.mapError(e);
+    }
+  }
+
+  Future<void> voidTransfer(String roomId, String transferId, String reason) async {
+    try {
+      await _api.dio.post<dynamic>(
+        '/api/v1/rooms/$roomId/transfers/$transferId/void',
+        data: {'reason': reason.trim()},
       );
     } catch (e) {
       throw ApiClient.mapError(e);

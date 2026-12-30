@@ -128,7 +128,7 @@ class PaymentAndRefundIntegrationTest {
                         .content("""
                                 {
                                   "amountPaise": 300000,
-                                  "bucket": "ADVANCE",
+                                  "bucket": "RENT",
                                   "method": "UPI",
                                   "transactionRef": "UTR123456789",
                                   "note": "Dec rent + advance"
@@ -176,6 +176,7 @@ class PaymentAndRefundIntegrationTest {
                                 {
                                   "amountPaise": 200000,
                                   "refundType": "ADVANCE_WITHDRAWAL",
+                                  "bucket": "RENT",
                                   "method": "UPI",
                                   "reason": "Need urgent cash"
                                 }
@@ -190,6 +191,7 @@ class PaymentAndRefundIntegrationTest {
                                 {
                                   "amountPaise": 100000,
                                   "refundType": "ADVANCE_WITHDRAWAL",
+                                  "bucket": "RENT",
                                   "method": "UPI",
                                   "reason": "Need ₹1,000 for travel"
                                 }

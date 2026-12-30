@@ -5,6 +5,7 @@ import 'package:share_plus/share_plus.dart';
 import '../../../core/config/app_config.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/utils/bucket_style.dart';
 import '../../../core/utils/money.dart';
 import '../../../core/utils/whatsapp.dart';
 import '../../../core/widgets/error_banner.dart';
@@ -62,6 +63,27 @@ class DashboardTab extends StatelessWidget {
     }
   }
 
+  Future<void> _openMemberDetail(
+    BuildContext context,
+    MemberBalance member, {
+    int initialTab = 0,
+    String? initialCategory,
+  }) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => MemberLedgerDetailScreen(
+          roomId: room.id,
+          memberId: member.memberId,
+          memberName: member.name,
+          room: room,
+          initialTab: initialTab,
+          initialCategory: initialCategory,
+          onChanged: onRefresh,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final ledger = context.watch<LedgerController>();
@@ -81,6 +103,10 @@ class DashboardTab extends StatelessWidget {
       }
     }
 
+    final myWaterTurn = ledger.isMyWaterTurn(room.myMemberId);
+    final myGarbageTurn = ledger.isMyGarbageTurn(room.myMemberId);
+    final hasAnyMyDuty = myWaterTurn || myGarbageTurn;
+
     return RefreshIndicator(
       onRefresh: onRefresh,
       child: Center(
@@ -97,34 +123,143 @@ class DashboardTab extends StatelessWidget {
                 _ManagerHeroCard(
                   dash: dash,
                   pendingCount: ledger.pendingApprovalCount,
+                  hasWaterTurn: myWaterTurn,
+                  hasGarbageTurn: myGarbageTurn,
+                  onOpenDuties: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(builder: (_) => DutiesScreen(room: room)),
+                  ),
                   onShare: () => _shareRoomSummary(context),
                   onOpenApprovals: onOpenApprovals,
                 )
               else if (myBalance != null)
                 _MemberHeroCard(
                   balance: myBalance,
-                  onViewStatement: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => MemberLedgerDetailScreen(
-                        roomId: room.id,
-                        memberId: myBalance!.memberId,
-                        memberName: myBalance.name,
-                      ),
-                    ),
+                  hasWaterTurn: myWaterTurn,
+                  hasGarbageTurn: myGarbageTurn,
+                  onOpenDuties: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(builder: (_) => DutiesScreen(room: room)),
                   ),
+                  onViewStatement: () => _openMemberDetail(context, myBalance!),
                   onPay: () async {
-                    final ok = await RecordPaymentSheet.show(context, room: room);
+                    final ok = await RecordPaymentSheet.show(
+                      context,
+                      room: room,
+                      initialBucket: _suggestPayBucket(myBalance!.summary),
+                    );
                     if (ok) await onRefresh();
                   },
                   onWithdrawAdvance: () async {
+                    final advBucket = _suggestAdvanceBucket(myBalance!.summary);
                     final ok = await RefundPayoutSheet.show(
                       context,
                       room: room,
-                      availableAdvancePaise: myBalance!.summary.advanceCreditPaise,
+                      initialBucket: advBucket,
+                      availableAdvancePaise: myBalance.summary.totalBucketAdvancePaise > 0
+                          ? myBalance.summary.totalBucketAdvancePaise
+                          : myBalance.summary.advanceCreditPaise,
                     );
                     if (ok) await onRefresh();
                   },
                 ),
+              // Member-first separate account wallet grid!
+              if (!room.isManager && myBalance != null) ...[
+                const SizedBox(height: 16),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text('My separate accounts', style: Theme.of(context).textTheme.titleMedium),
+                    TextButton(
+                      onPressed: () => _openMemberDetail(context, myBalance!, initialTab: 2),
+                      style: TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 0),
+                        minimumSize: const Size(0, 28),
+                      ),
+                      child: const Text('By month →', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                _MyBucketGrid(
+                  summary: myBalance.summary,
+                  onTapBucket: (bucketKey) => _openMemberDetail(
+                    context,
+                    myBalance!,
+                    initialTab: 3,
+                    initialCategory: bucketKey,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Expanded(
+                    child: SectionCard(
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(builder: (_) => DutiesScreen(room: room)),
+                      ),
+                      padding: const EdgeInsets.all(14),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.water_drop_outlined,
+                            size: 19,
+                            color: hasAnyMyDuty ? AppColors.warning : AppColors.advance,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'Water & Garbage',
+                                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                if (hasAnyMyDuty)
+                                  Text(
+                                    myWaterTurn && myGarbageTurn
+                                        ? 'Your turn: Water & Garbage'
+                                        : (myWaterTurn ? 'Your turn: Water' : 'Your turn: Garbage'),
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.warning,
+                                    ),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: SectionCard(
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => NoticeBoardAndPollsScreen(room: room),
+                        ),
+                      ),
+                      padding: const EdgeInsets.all(14),
+                      child: const Row(
+                        children: [
+                          Icon(Icons.poll_outlined, size: 19, color: AppColors.parcel),
+                          SizedBox(width: 8),
+                          Flexible(
+                            child: Text(
+                              'Board & Polls',
+                              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
               const SizedBox(height: 14),
               if (ledger.spending != null) ...[
                 Row(
@@ -202,57 +337,6 @@ class DashboardTab extends StatelessWidget {
                 ),
                 const SizedBox(height: 18),
               ],
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: SectionCard(
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(builder: (_) => DutiesScreen(room: room)),
-                      ),
-                      padding: const EdgeInsets.all(14),
-                      child: const Row(
-                        children: [
-                          Icon(Icons.water_drop_outlined, size: 19, color: AppColors.advance),
-                          SizedBox(width: 8),
-                          Flexible(
-                            child: Text(
-                              'Water & Garbage',
-                              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: SectionCard(
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => NoticeBoardAndPollsScreen(room: room),
-                        ),
-                      ),
-                      padding: const EdgeInsets.all(14),
-                      child: const Row(
-                        children: [
-                          Icon(Icons.poll_outlined, size: 19, color: AppColors.parcel),
-                          SizedBox(width: 8),
-                          Flexible(
-                            child: Text(
-                              'Board & Polls',
-                              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 18),
               if (room.isManager) ...[
                 Text('Quick actions', style: Theme.of(context).textTheme.titleMedium),
                 const SizedBox(height: 10),
@@ -311,6 +395,16 @@ class DashboardTab extends StatelessWidget {
                       },
                     ),
                     _QuickActionChip(
+                      icon: Icons.swap_horiz_rounded,
+                      label: 'Transfer',
+                      color: AppColors.primary,
+                      onTap: () async {
+                        if (await TransferBucketSheet.show(context, room: room)) {
+                          await onRefresh();
+                        }
+                      },
+                    ),
+                    _QuickActionChip(
                       icon: Icons.currency_exchange_rounded,
                       label: 'Refund',
                       color: AppColors.advance,
@@ -318,7 +412,7 @@ class DashboardTab extends StatelessWidget {
                         if (await RefundPayoutSheet.show(
                           context,
                           room: room,
-                          availableAdvancePaise: myBalance?.summary.advanceCreditPaise ?? 0,
+                          availableAdvancePaise: myBalance?.summary.totalBucketAdvancePaise ?? 0,
                         )) {
                           await onRefresh();
                         }
@@ -332,7 +426,10 @@ class DashboardTab extends StatelessWidget {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text('Member balances', style: Theme.of(context).textTheme.titleMedium),
+                    Text(
+                      room.isManager ? 'Member balances' : 'Roommates overview',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
                     Text(
                       '${dash.members.length} members',
                       style: const TextStyle(fontSize: 12.5, color: AppColors.textMuted),
@@ -345,15 +442,9 @@ class DashboardTab extends StatelessWidget {
                     padding: const EdgeInsets.only(bottom: 10),
                     child: _MemberBalanceCard(
                       member: m,
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => MemberLedgerDetailScreen(
-                            roomId: room.id,
-                            memberId: m.memberId,
-                            memberName: m.name,
-                          ),
-                        ),
-                      ),
+                      isWaterTurn: ledger.isMyWaterTurn(m.memberId),
+                      isGarbageTurn: ledger.isMyGarbageTurn(m.memberId),
+                      onTap: () => _openMemberDetail(context, m),
                       onWhatsApp: () => _shareMemberSummary(context, m),
                     ),
                   ),
@@ -365,18 +456,182 @@ class DashboardTab extends StatelessWidget {
       ),
     );
   }
+
+  String _suggestPayBucket(MemberLedgerSummary s) {
+    for (final k in BucketStyle.primaryKeys) {
+      final b = s.bucketOf(k);
+      if (b != null && b.amountDuePaise > 0) return k;
+    }
+    return 'RENT';
+  }
+
+  String _suggestAdvanceBucket(MemberLedgerSummary s) {
+    for (final k in BucketStyle.allKeys) {
+      final b = s.bucketOf(k);
+      if (b != null && b.advanceCreditPaise > 0) return k;
+    }
+    return 'RENT';
+  }
+}
+
+class _DutyBadge extends StatelessWidget {
+  const _DutyBadge({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(999),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(
+          color: const Color(0xFFFEF3C7),
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: const Color(0xFFF59E0B).withValues(alpha: 0.5)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 13, color: const Color(0xFF92400E)),
+            const SizedBox(width: 4),
+            Text(
+              label,
+              style: const TextStyle(
+                color: Color(0xFF92400E),
+                fontSize: 11,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _MyBucketGrid extends StatelessWidget {
+  const _MyBucketGrid({
+    required this.summary,
+    required this.onTapBucket,
+  });
+
+  final MemberLedgerSummary summary;
+  final ValueChanged<String> onTapBucket;
+
+  @override
+  Widget build(BuildContext context) {
+    final keys = [...BucketStyle.primaryKeys];
+    final gen = summary.bucketOf('GENERAL');
+    if (gen != null && (gen.netBalancePaise != 0 || gen.chargesPaise > 0 || gen.verifiedPaymentsPaise > 0)) {
+      keys.add('GENERAL');
+    }
+
+    return GridView.builder(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      itemCount: keys.length,
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 2,
+        crossAxisSpacing: 10,
+        mainAxisSpacing: 10,
+        childAspectRatio: 1.75,
+      ),
+      itemBuilder: (_, i) {
+        final key = keys[i];
+        final meta = BucketStyle.of(key);
+        final b = summary.bucketOf(key);
+        final net = b?.netBalancePaise ?? 0;
+        final (valueText, statusText, statusColor) = switch (b?.balanceStatus ?? 'SETTLED') {
+          'OWES' => (Money.formatPaise(net.abs()), 'Due', AppColors.due),
+          'ADVANCE_CREDIT' => (Money.formatPaise(net.abs()), 'Advance', AppColors.advance),
+          _ => ('₹0.00', 'Settled', AppColors.settled),
+        };
+
+        return SectionCard(
+          onTap: () => onTapBucket(key),
+          padding: const EdgeInsets.all(13),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(5),
+                    decoration: BoxDecoration(
+                      color: meta.softColor,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Icon(meta.icon, size: 15, color: meta.color),
+                  ),
+                  const SizedBox(width: 7),
+                  Expanded(
+                    child: Text(
+                      meta.label,
+                      style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Flexible(
+                    child: Text(
+                      valueText,
+                      style: TextStyle(
+                        fontSize: 16.5,
+                        fontWeight: FontWeight.w800,
+                        color: statusColor,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  Text(
+                    statusText,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: statusColor,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
 }
 
 class _ManagerHeroCard extends StatelessWidget {
   const _ManagerHeroCard({
     required this.dash,
     required this.pendingCount,
+    required this.hasWaterTurn,
+    required this.hasGarbageTurn,
+    required this.onOpenDuties,
     required this.onShare,
     required this.onOpenApprovals,
   });
 
   final RoomBalanceDashboard dash;
   final int pendingCount;
+  final bool hasWaterTurn;
+  final bool hasGarbageTurn;
+  final VoidCallback onOpenDuties;
   final VoidCallback onShare;
   final VoidCallback onOpenApprovals;
 
@@ -425,15 +680,34 @@ class _ManagerHeroCard extends StatelessWidget {
               ),
             ],
           ),
-          Text(
-            Money.formatPaise(dash.totalToCollectPaise),
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 34,
-              fontWeight: FontWeight.w800,
-              letterSpacing: -0.9,
-              fontFeatures: [FontFeature.tabularFigures()],
-            ),
+          Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 10,
+            runSpacing: 6,
+            children: [
+              Text(
+                Money.formatPaise(dash.totalToCollectPaise),
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 34,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.9,
+                  fontFeatures: [FontFeature.tabularFigures()],
+                ),
+              ),
+              if (hasWaterTurn)
+                _DutyBadge(
+                  icon: Icons.water_drop_rounded,
+                  label: 'Water Turn',
+                  onTap: onOpenDuties,
+                ),
+              if (hasGarbageTurn)
+                _DutyBadge(
+                  icon: Icons.delete_rounded,
+                  label: 'Garbage Turn',
+                  onTap: onOpenDuties,
+                ),
+            ],
           ),
           const SizedBox(height: 14),
           Row(
@@ -475,12 +749,18 @@ class _ManagerHeroCard extends StatelessWidget {
 class _MemberHeroCard extends StatelessWidget {
   const _MemberHeroCard({
     required this.balance,
+    required this.hasWaterTurn,
+    required this.hasGarbageTurn,
+    required this.onOpenDuties,
     required this.onViewStatement,
     required this.onPay,
     required this.onWithdrawAdvance,
   });
 
   final MemberBalance balance;
+  final bool hasWaterTurn;
+  final bool hasGarbageTurn;
+  final VoidCallback onOpenDuties;
   final VoidCallback onViewStatement;
   final VoidCallback onPay;
   final VoidCallback onWithdrawAdvance;
@@ -488,12 +768,18 @@ class _MemberHeroCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = balance.summary;
-    final headline = switch (s.balanceStatus) {
-      'OWES' => 'YOU OWE MANAGER',
-      'ADVANCE_CREDIT' => 'ADVANCE CREDIT',
-      _ => 'ALL SETTLED',
-    };
-    final amountText = Money.formatPaise(s.netBalancePaise.abs());
+    final hasMixed = s.hasMixedBalances;
+    final primaryHeadline = hasMixed
+        ? 'MY PAYABLE (SEPARATE ACCOUNTS)'
+        : switch (s.balanceStatus) {
+            'OWES' => 'MY PAYABLE AMOUNT',
+            'ADVANCE_CREDIT' => 'MY ADVANCE CREDIT',
+            _ => 'ALL SETTLED',
+          };
+    final primaryAmount = hasMixed
+        ? Money.formatPaise(s.totalBucketDuePaise)
+        : Money.formatPaise(s.netBalancePaise.abs());
+    final canWithdraw = s.totalBucketAdvancePaise > 0 || s.advanceCreditPaise > 0;
 
     return Container(
       padding: const EdgeInsets.all(22),
@@ -501,11 +787,13 @@ class _MemberHeroCard extends StatelessWidget {
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: switch (s.balanceStatus) {
-            'OWES' => [const Color(0xFF3E1818), AppColors.due],
-            'ADVANCE_CREDIT' => [const Color(0xFF14244F), AppColors.advance],
-            _ => [AppColors.midnight, AppColors.settled],
-          },
+          colors: hasMixed
+              ? [AppColors.midnight, const Color(0xFF0F4C5C)]
+              : switch (s.balanceStatus) {
+                  'OWES' => [const Color(0xFF3E1818), AppColors.due],
+                  'ADVANCE_CREDIT' => [const Color(0xFF14244F), AppColors.advance],
+                  _ => [AppColors.midnight, AppColors.settled],
+                },
         ),
         borderRadius: BorderRadius.circular(24),
       ),
@@ -513,32 +801,59 @@ class _MemberHeroCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            headline,
+            primaryHeadline,
             style: const TextStyle(
               color: Colors.white70,
-              fontSize: 11.5,
+              fontSize: 11.2,
               fontWeight: FontWeight.w700,
-              letterSpacing: 1.0,
+              letterSpacing: 0.9,
             ),
           ),
           const SizedBox(height: 6),
-          Text(
-            amountText,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 34,
-              fontWeight: FontWeight.w800,
-              fontFeatures: [FontFeature.tabularFigures()],
-            ),
+          // Payable amount + live Water / Garbage duty badges side-by-side!
+          Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 10,
+            runSpacing: 6,
+            children: [
+              Text(
+                primaryAmount,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 34,
+                  fontWeight: FontWeight.w800,
+                  fontFeatures: [FontFeature.tabularFigures()],
+                ),
+              ),
+              if (hasWaterTurn)
+                _DutyBadge(
+                  icon: Icons.water_drop_rounded,
+                  label: 'Water Turn',
+                  onTap: onOpenDuties,
+                ),
+              if (hasGarbageTurn)
+                _DutyBadge(
+                  icon: Icons.delete_rounded,
+                  label: 'Garbage Turn',
+                  onTap: onOpenDuties,
+                ),
+            ],
           ),
+          if (hasMixed) ...[
+            const SizedBox(height: 6),
+            Text(
+              'Also holding ${Money.formatPaise(s.totalBucketAdvancePaise)} separate advance credit',
+              style: const TextStyle(color: Color(0xFFBFDBFE), fontSize: 12.5, fontWeight: FontWeight.w700),
+            ),
+          ],
           if (s.pendingPaymentsPaise > 0) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: 6),
             Text(
               'Pending payment approval: ${Money.formatPaise(s.pendingPaymentsPaise)}',
               style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w600),
             ),
           ],
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           Align(
             alignment: Alignment.centerLeft,
             child: TextButton.icon(
@@ -568,7 +883,7 @@ class _MemberHeroCard extends StatelessWidget {
                   label: const Text('Pay now', style: TextStyle(fontWeight: FontWeight.w700)),
                 ),
               ),
-              if (s.advanceCreditPaise > 0) ...[
+              if (canWithdraw) ...[
                 const SizedBox(width: 10),
                 Expanded(
                   child: OutlinedButton.icon(
@@ -633,32 +948,43 @@ class _QuickActionChip extends StatelessWidget {
 class _MemberBalanceCard extends StatelessWidget {
   const _MemberBalanceCard({
     required this.member,
+    required this.isWaterTurn,
+    required this.isGarbageTurn,
     required this.onTap,
     required this.onWhatsApp,
   });
 
   final MemberBalance member;
+  final bool isWaterTurn;
+  final bool isGarbageTurn;
   final VoidCallback onTap;
   final VoidCallback onWhatsApp;
 
   @override
   Widget build(BuildContext context) {
     final s = member.summary;
-    final (accent, pill) = switch (s.balanceStatus) {
-      'OWES' => (AppColors.due, StatusPill.due('Due')),
-      'ADVANCE_CREDIT' => (AppColors.advance, StatusPill.advance('Advance')),
-      _ => (AppColors.settled, StatusPill.settled('Settled')),
-    };
+    final (accent, pill) = s.hasMixedBalances
+        ? (AppColors.primary, StatusPill.warning('Split'))
+        : switch (s.balanceStatus) {
+            'OWES' => (AppColors.due, StatusPill.due('Due')),
+            'ADVANCE_CREDIT' => (AppColors.advance, StatusPill.advance('Advance')),
+            _ => (AppColors.settled, StatusPill.settled('Settled')),
+          };
     final fullAvatar = member.avatarUrl == null
         ? null
         : (member.avatarUrl!.startsWith('http')
             ? member.avatarUrl!
             : '${AppConfig.apiBaseUrl}${member.avatarUrl!}');
 
+    final nonZeroBuckets = s.bucketBalances
+        .where((b) => b.netBalancePaise != 0)
+        .toList();
+
     return SectionCard(
       onTap: onTap,
       padding: const EdgeInsets.all(14),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           CircleAvatar(
             radius: 21,
@@ -676,25 +1002,56 @@ class _MemberBalanceCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Flexible(
-                      child: Text(
-                        member.name,
-                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                    Text(
+                      member.name,
+                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                      overflow: TextOverflow.ellipsis,
                     ),
-                    const SizedBox(width: 8),
                     pill,
+                    if (isWaterTurn)
+                      const Icon(Icons.water_drop_rounded, size: 14, color: AppColors.advance),
+                    if (isGarbageTurn)
+                      const Icon(Icons.delete_rounded, size: 14, color: AppColors.cooking),
                   ],
                 ),
-                const SizedBox(height: 3),
-                Text(
-                  'Rent ${Money.formatPaise(s.rentChargesPaise)} · Cook ${Money.formatPaise(s.cookingChargesPaise)} · Parcel ${Money.formatPaise(s.parcelChargesPaise)}',
-                  style: const TextStyle(fontSize: 11.8, color: AppColors.textMuted),
-                  overflow: TextOverflow.ellipsis,
-                ),
+                const SizedBox(height: 5),
+                if (nonZeroBuckets.isNotEmpty)
+                  Wrap(
+                    spacing: 5,
+                    runSpacing: 4,
+                    children: nonZeroBuckets.map((b) {
+                      final meta = BucketStyle.of(b.bucket);
+                      final isDue = b.netBalancePaise > 0;
+                      final col = isDue ? AppColors.due : AppColors.advance;
+                      final bg = isDue ? AppColors.dueSoft : AppColors.advanceSoft;
+                      return Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: bg,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          '${meta.shortLabel} ${isDue ? '+' : '-'}${Money.formatPaise(b.netBalancePaise.abs())}',
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                            color: col,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      );
+                    }).toList(),
+                  )
+                else
+                  const Text(
+                    'All category accounts settled',
+                    style: TextStyle(fontSize: 11.8, color: AppColors.textMuted),
+                  ),
               ],
             ),
           ),
@@ -703,17 +1060,19 @@ class _MemberBalanceCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               Text(
-                Money.formatPaise(s.netBalancePaise.abs()),
+                s.hasMixedBalances
+                    ? Money.formatPaise(s.totalBucketDuePaise)
+                    : Money.formatPaise(s.netBalancePaise.abs()),
                 style: TextStyle(
                   fontSize: 15,
                   fontWeight: FontWeight.w800,
-                  color: accent,
+                  color: s.hasMixedBalances ? AppColors.due : accent,
                   fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
-              const Text(
-                'Details',
-                style: TextStyle(fontSize: 10.5, color: AppColors.textMuted),
+              Text(
+                s.hasMixedBalances ? 'due + adv' : 'Details',
+                style: const TextStyle(fontSize: 10.5, color: AppColors.textMuted),
               ),
             ],
           ),

@@ -3,6 +3,7 @@ package com.roommanager.ledger.payment.entity;
 import java.time.Instant;
 import java.util.UUID;
 
+import com.roommanager.ledger.model.BillingMonthUtil;
 import com.roommanager.ledger.model.PaymentBucket;
 import com.roommanager.ledger.model.PaymentMethod;
 import com.roommanager.ledger.model.TransferStatus;
@@ -49,6 +50,9 @@ public class Payment {
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private PaymentBucket bucket;
+
+    @Column(name = "billing_month", length = 7)
+    private String billingMonth;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
@@ -102,6 +106,9 @@ public class Payment {
         }
         if (this.paidAt == null) {
             this.paidAt = now;
+        }
+        if (this.billingMonth == null || this.billingMonth.isBlank()) {
+            this.billingMonth = BillingMonthUtil.fromInstant(this.paidAt);
         }
         if (this.createdAt == null) {
             this.createdAt = now;

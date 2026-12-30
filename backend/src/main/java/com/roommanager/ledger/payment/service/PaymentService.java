@@ -12,6 +12,7 @@ import com.roommanager.audit.service.AuditLogService;
 import com.roommanager.auth.security.AuthenticatedUser;
 import com.roommanager.common.error.ApiException;
 import com.roommanager.ledger.engine.MoneyFormatter;
+import com.roommanager.ledger.model.BillingMonthUtil;
 import com.roommanager.ledger.model.MemberRole;
 import com.roommanager.ledger.model.PaymentBucket;
 import com.roommanager.ledger.model.TransferStatus;
@@ -64,19 +65,31 @@ public class PaymentService {
         }
 
         Instant now = Instant.now();
+        Instant paidAt = request.paidAt() != null ? request.paidAt() : now;
+        String billingMonth;
+        try {
+            billingMonth = BillingMonthUtil.normalizeOrDefault(
+                    request.billingMonth(),
+                    BillingMonthUtil.fromInstant(paidAt)
+            );
+        } catch (IllegalArgumentException ex) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, ex.getMessage());
+        }
         boolean verifyImmediately = isManager && !Boolean.FALSE.equals(request.autoVerify());
         TransferStatus status = verifyImmediately ? TransferStatus.VERIFIED : TransferStatus.PENDING;
 
+        PaymentBucket bucket = request.bucket() != null ? request.bucket() : PaymentBucket.GENERAL;
         Payment payment = Payment.builder()
                 .roomId(roomId)
                 .member(targetMember)
                 .amountPaise(request.amountPaise())
-                .bucket(request.bucket() != null ? request.bucket() : PaymentBucket.GENERAL)
+                .bucket(bucket)
+                .billingMonth(billingMonth)
                 .method(request.method())
                 .transactionRef(request.transactionRef())
                 .proofUrl(request.proofUrl())
                 .status(status)
-                .paidAt(request.paidAt() != null ? request.paidAt() : now)
+                .paidAt(paidAt)
                 .submittedBy(currentUser.id())
                 .verifiedAt(verifyImmediately ? now : null)
                 .verifiedBy(verifyImmediately ? currentUser.id() : null)
@@ -84,6 +97,8 @@ public class PaymentService {
                 .build();
         payment = paymentRepository.save(payment);
 
+        String monthTag = BillingMonthUtil.displayLabel(billingMonth);
+        String advanceSuffix = BillingMonthUtil.isFutureMonth(billingMonth) ? " (Advance)" : "";
         auditLogService.record(
                 roomId,
                 currentUser.id(),
@@ -91,6 +106,7 @@ public class PaymentService {
                 payment.getId(),
                 verifyImmediately ? "VERIFIED" : "SUBMITTED",
                 targetMember.getName() + " payment " + MoneyFormatter.formatInr(payment.getAmountPaise())
+                        + " for " + bucket + " [" + monthTag + "]" + advanceSuffix
                         + " via " + payment.getMethod() + " (" + status + ")"
         );
 

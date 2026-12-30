@@ -3,6 +3,7 @@ package com.roommanager.ledger.refund.dto;
 import java.time.Instant;
 import java.util.UUID;
 
+import com.roommanager.ledger.model.AccountBucket;
 import com.roommanager.ledger.model.PaymentMethod;
 import com.roommanager.ledger.model.RefundType;
 import com.roommanager.ledger.model.TransferStatus;
@@ -15,6 +16,8 @@ public record RefundResponse(
         String memberName,
         long amountPaise,
         RefundType refundType,
+        AccountBucket bucket,
+        String billingMonth,
         PaymentMethod method,
         String transactionRef,
         String proofUrl,
@@ -36,6 +39,8 @@ public record RefundResponse(
                 r.getMember().getName(),
                 r.getAmountPaise(),
                 r.getRefundType(),
+                r.getBucket(),
+                r.getBillingMonth(),
                 r.getMethod(),
                 r.getTransactionRef(),
                 r.getProofUrl(),

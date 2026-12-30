@@ -1,5 +1,6 @@
 package com.roommanager.ledger.engine;
 
+import java.util.List;
 import java.util.UUID;
 
 import com.roommanager.ledger.model.BalanceStatus;
@@ -21,9 +22,14 @@ public record MemberLedgerSummary(
         long pendingPaymentsPaise,
         long verifiedRefundsPaise,
         long pendingRefundsPaise,
+        long transfersOutPaise,
+        long transfersInPaise,
         long netBalancePaise,
         long amountDuePaise,
         long advanceCreditPaise,
-        BalanceStatus balanceStatus
+        long totalBucketDuePaise,
+        long totalBucketAdvancePaise,
+        BalanceStatus balanceStatus,
+        List<BucketBalanceSummary> bucketBalances
 ) {
 }

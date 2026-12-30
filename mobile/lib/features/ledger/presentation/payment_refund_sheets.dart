@@ -5,23 +5,42 @@ import 'package:provider/provider.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/upload_service.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/utils/bucket_style.dart';
 import '../../../core/utils/money.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_text_field.dart';
 import '../../../core/widgets/error_banner.dart';
 import '../../rooms/data/room_models.dart';
+import '../data/ledger_models.dart';
 import '../data/ledger_repository.dart';
+import '../state/ledger_controller.dart';
 
 class RecordPaymentSheet extends StatefulWidget {
-  const RecordPaymentSheet({super.key, required this.room});
+  const RecordPaymentSheet({
+    super.key,
+    required this.room,
+    this.initialBucket = 'RENT',
+    this.initialMemberId,
+  });
 
   final RoomDetail room;
+  final String initialBucket;
+  final String? initialMemberId;
 
-  static Future<bool> show(BuildContext context, {required RoomDetail room}) async {
+  static Future<bool> show(
+    BuildContext context, {
+    required RoomDetail room,
+    String initialBucket = 'RENT',
+    String? initialMemberId,
+  }) async {
     final result = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
-      builder: (_) => RecordPaymentSheet(room: room),
+      builder: (_) => RecordPaymentSheet(
+        room: room,
+        initialBucket: initialBucket,
+        initialMemberId: initialMemberId,
+      ),
     );
     return result ?? false;
   }
@@ -32,7 +51,6 @@ class RecordPaymentSheet extends StatefulWidget {
 
 class _RecordPaymentSheetState extends State<RecordPaymentSheet> {
   static const _methods = ['UPI', 'CASH', 'BANK'];
-  static const _buckets = ['GENERAL', 'RENT', 'ELECTRICITY', 'COOKING', 'PARCEL', 'ADVANCE'];
 
   final _formKey = GlobalKey<FormState>();
   final _amountCtrl = TextEditingController();
@@ -40,8 +58,9 @@ class _RecordPaymentSheetState extends State<RecordPaymentSheet> {
   final _noteCtrl = TextEditingController();
 
   late String _memberId;
+  late String _bucket;
+  String _billingMonth = BucketStyle.currentMonth();
   String _method = 'UPI';
-  String _bucket = 'GENERAL';
   bool _autoVerify = true;
   XFile? _proofFile;
   bool _isBusy = false;
@@ -50,7 +69,8 @@ class _RecordPaymentSheetState extends State<RecordPaymentSheet> {
   @override
   void initState() {
     super.initState();
-    _memberId = widget.room.myMemberId;
+    _memberId = widget.initialMemberId ?? widget.room.myMemberId;
+    _bucket = BucketStyle.normalize(widget.initialBucket);
   }
 
   @override
@@ -81,16 +101,17 @@ class _RecordPaymentSheetState extends State<RecordPaymentSheet> {
         proofUrl = await uploadService.uploadProofImage(_proofFile!);
       }
       await repo.submitPayment(
-            roomId: widget.room.id,
-            memberId: widget.room.isManager ? _memberId : null,
-            amountPaise: amountPaise,
-            bucket: _bucket,
-            method: _method,
-            transactionRef: _refCtrl.text.trim().isEmpty ? null : _refCtrl.text.trim(),
-            proofUrl: proofUrl,
-            note: _noteCtrl.text.trim().isEmpty ? null : _noteCtrl.text.trim(),
-            autoVerify: widget.room.isManager ? _autoVerify : null,
-          );
+        roomId: widget.room.id,
+        memberId: widget.room.isManager ? _memberId : null,
+        amountPaise: amountPaise,
+        bucket: _bucket,
+        billingMonth: _billingMonth,
+        method: _method,
+        transactionRef: _refCtrl.text.trim().isEmpty ? null : _refCtrl.text.trim(),
+        proofUrl: proofUrl,
+        note: _noteCtrl.text.trim().isEmpty ? null : _noteCtrl.text.trim(),
+        autoVerify: widget.room.isManager ? _autoVerify : null,
+      );
       if (mounted) Navigator.of(context).pop(true);
     } on ApiException catch (e) {
       setState(() => _error = e.message);
@@ -99,9 +120,23 @@ class _RecordPaymentSheetState extends State<RecordPaymentSheet> {
     }
   }
 
+  BucketBalanceSummary? _currentBucketBalance(RoomBalanceDashboard? dash) {
+    if (dash == null) return null;
+    for (final m in dash.members) {
+      if (m.memberId == _memberId) {
+        return m.summary.bucketOf(_bucket);
+      }
+    }
+    return null;
+  }
+
   @override
   Widget build(BuildContext context) {
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+    final dash = context.watch<LedgerController>().dashboard;
+    final bucketBal = _currentBucketBalance(dash);
+    final meta = BucketStyle.of(_bucket);
+    final isAdv = BucketStyle.isFutureMonth(_billingMonth);
 
     return Padding(
       padding: EdgeInsets.fromLTRB(20, 14, 20, 24 + bottomInset),
@@ -125,11 +160,9 @@ class _RecordPaymentSheetState extends State<RecordPaymentSheet> {
                 style: Theme.of(context).textTheme.headlineSmall,
               ),
               const SizedBox(height: 4),
-              Text(
-                widget.room.isManager
-                    ? 'Record cash/UPI received from a roommate.'
-                    : 'Your payment will be marked Pending until the Manager verifies it.',
-                style: const TextStyle(fontSize: 13.5, color: AppColors.textSecondary),
+              const Text(
+                'Each payment updates ONLY its chosen account — advance rent will never cut into cooking or electricity.',
+                style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
               ),
               const SizedBox(height: 14),
               if (_error != null) ...[
@@ -137,7 +170,7 @@ class _RecordPaymentSheetState extends State<RecordPaymentSheet> {
                 const SizedBox(height: 12),
               ],
               if (widget.room.isManager) ...[
-                const Text('Member', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                const Text('Member', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
                 const SizedBox(height: 6),
                 DropdownButtonFormField<String>(
                   initialValue: _memberId,
@@ -148,12 +181,76 @@ class _RecordPaymentSheetState extends State<RecordPaymentSheet> {
                     if (v != null) setState(() => _memberId = v);
                   },
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 14),
               ],
+              const Text('Which account is this payment for?', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: BucketStyle.allKeys.map((key) {
+                  final bMeta = BucketStyle.of(key);
+                  final sel = key == _bucket;
+                  return ChoiceChip(
+                    avatar: Icon(bMeta.icon, size: 16, color: sel ? bMeta.color : AppColors.textMuted),
+                    label: Text(bMeta.label),
+                    selected: sel,
+                    selectedColor: bMeta.softColor,
+                    side: BorderSide(color: sel ? bMeta.color : AppColors.border),
+                    labelStyle: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: sel ? bMeta.color : AppColors.textSecondary,
+                    ),
+                    onSelected: (_) => setState(() => _bucket = key),
+                  );
+                }).toList(),
+              ),
+              if (bucketBal != null) ...[
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                  decoration: BoxDecoration(
+                    color: meta.softColor,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: meta.color.withValues(alpha: 0.25)),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(meta.icon, size: 17, color: meta.color),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          switch (bucketBal.balanceStatus) {
+                            'OWES' => 'Current ${meta.label} due: ${Money.formatPaise(bucketBal.amountDuePaise)}',
+                            'ADVANCE_CREDIT' =>
+                              'Current ${meta.label} advance credit: ${Money.formatPaise(bucketBal.advanceCreditPaise)}',
+                            _ => '${meta.label} is currently settled (₹0.00)',
+                          },
+                          style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: meta.color),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              const SizedBox(height: 14),
+              BillingMonthSelector(
+                selectedMonth: _billingMonth,
+                onChanged: (m) => setState(() => _billingMonth = m),
+              ),
+              if (isAdv) ...[
+                const SizedBox(height: 6),
+                Text(
+                  'Saved as advance ${meta.label.toLowerCase()} for ${BucketStyle.formatMonth(_billingMonth)}.',
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.advance),
+                ),
+              ],
+              const SizedBox(height: 14),
               AppTextField(
                 label: 'Amount (₹)',
                 controller: _amountCtrl,
-                hint: 'e.g. 1500',
+                hint: 'e.g. 1700',
                 prefixIcon: Icons.currency_rupee_rounded,
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
                 validator: (v) {
@@ -175,25 +272,6 @@ class _RecordPaymentSheetState extends State<RecordPaymentSheet> {
                   );
                 }).toList(),
               ),
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                children: _buckets.map((b) {
-                  final sel = b == _bucket;
-                  return ChoiceChip(
-                    label: Text(b),
-                    selected: sel,
-                    selectedColor: AppColors.advanceSoft,
-                    labelStyle: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w700,
-                      color: sel ? AppColors.advance : AppColors.textSecondary,
-                    ),
-                    onSelected: (_) => setState(() => _bucket = b),
-                  );
-                }).toList(),
-              ),
               const SizedBox(height: 12),
               AppTextField(
                 label: 'UPI / Transaction Ref (optional)',
@@ -204,7 +282,9 @@ class _RecordPaymentSheetState extends State<RecordPaymentSheet> {
               AppTextField(
                 label: 'Note (optional)',
                 controller: _noteCtrl,
-                hint: 'e.g. Partial payment for cooking',
+                hint: isAdv
+                    ? 'e.g. Advance ${meta.label.toLowerCase()} for ${BucketStyle.formatMonth(_billingMonth)}'
+                    : 'e.g. Paid via PhonePe',
               ),
               if (widget.room.isManager) ...[
                 const SizedBox(height: 8),
@@ -224,7 +304,7 @@ class _RecordPaymentSheetState extends State<RecordPaymentSheet> {
               ),
               const SizedBox(height: 16),
               AppButton(
-                label: widget.room.isManager ? 'Save payment' : 'Submit payment',
+                label: widget.room.isManager ? 'Save to ${meta.shortLabel}' : 'Submit to ${meta.shortLabel}',
                 onPressed: _submit,
                 isLoading: _isBusy,
                 icon: Icons.payments_outlined,
@@ -242,15 +322,21 @@ class RefundPayoutSheet extends StatefulWidget {
     super.key,
     required this.room,
     required this.availableAdvancePaise,
+    this.initialBucket = 'RENT',
+    this.initialMemberId,
   });
 
   final RoomDetail room;
   final int availableAdvancePaise;
+  final String initialBucket;
+  final String? initialMemberId;
 
   static Future<bool> show(
     BuildContext context, {
     required RoomDetail room,
     required int availableAdvancePaise,
+    String initialBucket = 'RENT',
+    String? initialMemberId,
   }) async {
     final result = await showModalBottomSheet<bool>(
       context: context,
@@ -258,6 +344,8 @@ class RefundPayoutSheet extends StatefulWidget {
       builder: (_) => RefundPayoutSheet(
         room: room,
         availableAdvancePaise: availableAdvancePaise,
+        initialBucket: initialBucket,
+        initialMemberId: initialMemberId,
       ),
     );
     return result ?? false;
@@ -273,6 +361,8 @@ class _RefundPayoutSheetState extends State<RefundPayoutSheet> {
   final _reasonCtrl = TextEditingController();
 
   late String _memberId;
+  late String _bucket;
+  String _billingMonth = BucketStyle.currentMonth();
   String _refundType = 'ADVANCE_WITHDRAWAL';
   String _method = 'UPI';
   bool _isBusy = false;
@@ -281,7 +371,8 @@ class _RefundPayoutSheetState extends State<RefundPayoutSheet> {
   @override
   void initState() {
     super.initState();
-    _memberId = widget.room.myMemberId;
+    _memberId = widget.initialMemberId ?? widget.room.myMemberId;
+    _bucket = BucketStyle.normalize(widget.initialBucket);
   }
 
   @override
@@ -289,6 +380,14 @@ class _RefundPayoutSheetState extends State<RefundPayoutSheet> {
     _amountCtrl.dispose();
     _reasonCtrl.dispose();
     super.dispose();
+  }
+
+  BucketBalanceSummary? _bucketBal(RoomBalanceDashboard? dash) {
+    if (dash == null) return null;
+    for (final m in dash.members) {
+      if (m.memberId == _memberId) return m.summary.bucketOf(_bucket);
+    }
+    return null;
   }
 
   Future<void> _submit() async {
@@ -304,6 +403,8 @@ class _RefundPayoutSheetState extends State<RefundPayoutSheet> {
             memberId: widget.room.isManager ? _memberId : null,
             amountPaise: amountPaise,
             refundType: _refundType,
+            bucket: _bucket,
+            billingMonth: _billingMonth,
             method: _method,
             reason: _reasonCtrl.text,
             autoVerify: widget.room.isManager ? true : null,
@@ -319,6 +420,10 @@ class _RefundPayoutSheetState extends State<RefundPayoutSheet> {
   @override
   Widget build(BuildContext context) {
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+    final dash = context.watch<LedgerController>().dashboard;
+    final bBal = _bucketBal(dash);
+    final meta = BucketStyle.of(_bucket);
+    final adv = bBal?.advanceCreditPaise ?? widget.availableAdvancePaise;
 
     return Padding(
       padding: EdgeInsets.fromLTRB(20, 14, 20, 24 + bottomInset),
@@ -343,10 +448,8 @@ class _RefundPayoutSheetState extends State<RefundPayoutSheet> {
               ),
               const SizedBox(height: 4),
               Text(
-                widget.room.isManager
-                    ? 'Return advance money or record a temporary cash payout.'
-                    : 'Available advance credit: ${Money.formatPaise(widget.availableAdvancePaise)}',
-                style: const TextStyle(fontSize: 13.5, color: AppColors.textSecondary),
+                'Available in ${meta.label}: ${Money.formatPaise(adv)}',
+                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: meta.color),
               ),
               const SizedBox(height: 14),
               if (_error != null) ...[
@@ -379,6 +482,30 @@ class _RefundPayoutSheetState extends State<RefundPayoutSheet> {
                 ),
                 const SizedBox(height: 12),
               ],
+              const Text('From account', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: BucketStyle.allKeys.map((key) {
+                  final m = BucketStyle.of(key);
+                  final sel = key == _bucket;
+                  return ChoiceChip(
+                    avatar: Icon(m.icon, size: 15, color: sel ? m.color : AppColors.textMuted),
+                    label: Text(m.shortLabel),
+                    selected: sel,
+                    selectedColor: m.softColor,
+                    onSelected: (_) => setState(() => _bucket = key),
+                  );
+                }).toList(),
+              ),
+              const SizedBox(height: 12),
+              BillingMonthSelector(
+                label: 'Month reference',
+                selectedMonth: _billingMonth,
+                onChanged: (m) => setState(() => _billingMonth = m),
+              ),
+              const SizedBox(height: 12),
               AppTextField(
                 label: 'Amount (₹)',
                 controller: _amountCtrl,
@@ -416,6 +543,263 @@ class _RefundPayoutSheetState extends State<RefundPayoutSheet> {
                 onPressed: _submit,
                 isLoading: _isBusy,
                 icon: Icons.currency_exchange_rounded,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class TransferBucketSheet extends StatefulWidget {
+  const TransferBucketSheet({
+    super.key,
+    required this.room,
+    this.initialMemberId,
+    this.initialFromBucket = 'RENT',
+    this.initialToBucket = 'COOKING',
+  });
+
+  final RoomDetail room;
+  final String? initialMemberId;
+  final String initialFromBucket;
+  final String initialToBucket;
+
+  static Future<bool> show(
+    BuildContext context, {
+    required RoomDetail room,
+    String? initialMemberId,
+    String initialFromBucket = 'RENT',
+    String initialToBucket = 'COOKING',
+  }) async {
+    final result = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => TransferBucketSheet(
+        room: room,
+        initialMemberId: initialMemberId,
+        initialFromBucket: initialFromBucket,
+        initialToBucket: initialToBucket,
+      ),
+    );
+    return result ?? false;
+  }
+
+  @override
+  State<TransferBucketSheet> createState() => _TransferBucketSheetState();
+}
+
+class _TransferBucketSheetState extends State<TransferBucketSheet> {
+  final _formKey = GlobalKey<FormState>();
+  final _amountCtrl = TextEditingController();
+  final _noteCtrl = TextEditingController();
+
+  late String _memberId;
+  late String _fromBucket;
+  late String _toBucket;
+  String _month = BucketStyle.currentMonth();
+  bool _isBusy = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _memberId = widget.initialMemberId ?? widget.room.myMemberId;
+    _fromBucket = BucketStyle.normalize(widget.initialFromBucket);
+    _toBucket = BucketStyle.normalize(widget.initialToBucket);
+    if (_fromBucket == _toBucket) {
+      _toBucket = _fromBucket == 'COOKING' ? 'RENT' : 'COOKING';
+    }
+  }
+
+  @override
+  void dispose() {
+    _amountCtrl.dispose();
+    _noteCtrl.dispose();
+    super.dispose();
+  }
+
+  MemberBalance? _memberBal(RoomBalanceDashboard? dash) {
+    if (dash == null) return null;
+    for (final m in dash.members) {
+      if (m.memberId == _memberId) return m;
+    }
+    return null;
+  }
+
+  Future<void> _submit() async {
+    if (!_formKey.currentState!.validate()) return;
+    if (_fromBucket == _toBucket) {
+      setState(() => _error = 'Choose two different accounts to transfer between.');
+      return;
+    }
+    final amountPaise = Money.parseRupeesToPaise(_amountCtrl.text)!;
+    setState(() {
+      _isBusy = true;
+      _error = null;
+    });
+    try {
+      await context.read<LedgerRepository>().createTransfer(
+            roomId: widget.room.id,
+            memberId: _memberId,
+            fromBucket: _fromBucket,
+            toBucket: _toBucket,
+            amountPaise: amountPaise,
+            fromMonth: _month,
+            toMonth: _month,
+            note: _noteCtrl.text.trim(),
+          );
+      if (mounted) Navigator.of(context).pop(true);
+    } on ApiException catch (e) {
+      setState(() => _error = e.message);
+    } finally {
+      if (mounted) setState(() => _isBusy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+    final dash = context.watch<LedgerController>().dashboard;
+    final mBal = _memberBal(dash);
+    final fromMeta = BucketStyle.of(_fromBucket);
+    final toMeta = BucketStyle.of(_toBucket);
+    final fromB = mBal?.summary.bucketOf(_fromBucket);
+    final toB = mBal?.summary.bucketOf(_toBucket);
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(20, 14, 20, 24 + bottomInset),
+      child: SingleChildScrollView(
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(color: AppColors.border, borderRadius: BorderRadius.circular(999)),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text('Transfer between accounts', style: Theme.of(context).textTheme.headlineSmall),
+              const SizedBox(height: 4),
+              const Text(
+                'Move money inside one member\'s accounts (e.g., Room Rent advance → Cooking due). Total room cash stays unchanged.',
+                style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
+              ),
+              const SizedBox(height: 14),
+              if (_error != null) ...[
+                ErrorBanner(message: _error!),
+                const SizedBox(height: 12),
+              ],
+              const Text('Member', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 6),
+              DropdownButtonFormField<String>(
+                initialValue: _memberId,
+                items: widget.room.members
+                    .map((m) => DropdownMenuItem(value: m.id, child: Text(m.name)))
+                    .toList(),
+                onChanged: (v) {
+                  if (v != null) setState(() => _memberId = v);
+                },
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('From account', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+                        const SizedBox(height: 6),
+                        DropdownButtonFormField<String>(
+                          initialValue: _fromBucket,
+                          items: BucketStyle.allKeys
+                              .map((k) => DropdownMenuItem(value: k, child: Text(BucketStyle.of(k).label)))
+                              .toList(),
+                          onChanged: (v) {
+                            if (v != null) setState(() => _fromBucket = v);
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Padding(
+                    padding: EdgeInsets.only(left: 8, right: 8, top: 20),
+                    child: Icon(Icons.arrow_forward_rounded, color: AppColors.primary),
+                  ),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('To account', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+                        const SizedBox(height: 6),
+                        DropdownButtonFormField<String>(
+                          initialValue: _toBucket,
+                          items: BucketStyle.allKeys
+                              .map((k) => DropdownMenuItem(value: k, child: Text(BucketStyle.of(k).label)))
+                              .toList(),
+                          onChanged: (v) {
+                            if (v != null) setState(() => _toBucket = v);
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              if (fromB != null && toB != null) ...[
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: AppColors.surfaceMuted,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    '${fromMeta.shortLabel}: ${Money.formatPaise(fromB.netBalancePaise, showPlusSign: true)}  →  '
+                    '${toMeta.shortLabel}: ${Money.formatPaise(toB.netBalancePaise, showPlusSign: true)}',
+                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.textSecondary),
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 12),
+              BillingMonthSelector(
+                label: 'Adjustment month',
+                selectedMonth: _month,
+                onChanged: (m) => setState(() => _month = m),
+              ),
+              const SizedBox(height: 12),
+              AppTextField(
+                label: 'Amount (₹)',
+                controller: _amountCtrl,
+                hint: 'e.g. 400',
+                prefixIcon: Icons.currency_rupee_rounded,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                validator: (v) {
+                  final p = Money.parseRupeesToPaise(v ?? '');
+                  if (p == null || p <= 0) return 'Enter a valid amount';
+                  return null;
+                },
+              ),
+              const SizedBox(height: 12),
+              AppTextField(
+                label: 'Reason / Note',
+                controller: _noteCtrl,
+                hint: 'e.g. Adjust cooking due from room rent advance',
+                validator: (v) => (v ?? '').trim().isEmpty ? 'Note is required' : null,
+              ),
+              const SizedBox(height: 16),
+              AppButton(
+                label: 'Transfer ${fromMeta.shortLabel} → ${toMeta.shortLabel}',
+                onPressed: _submit,
+                isLoading: _isBusy,
+                icon: Icons.swap_horiz_rounded,
               ),
             ],
           ),

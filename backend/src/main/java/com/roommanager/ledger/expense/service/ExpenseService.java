@@ -30,6 +30,7 @@ import com.roommanager.ledger.expense.entity.Expense;
 import com.roommanager.ledger.expense.entity.ExpenseSplit;
 import com.roommanager.ledger.expense.repository.ExpenseRepository;
 import com.roommanager.ledger.expense.repository.ExpenseSplitRepository;
+import com.roommanager.ledger.model.BillingMonthUtil;
 import com.roommanager.ledger.model.ExpenseCategory;
 import com.roommanager.ledger.model.ExpenseStatus;
 import com.roommanager.ledger.model.MemberRole;
@@ -119,11 +120,13 @@ public class ExpenseService {
                     case PARCEL -> PaymentBucket.PARCEL;
                     case OTHER -> PaymentBucket.GENERAL;
                 };
+                String creditMonth = BillingMonthUtil.fromPeriodLabelOrDate(request.periodLabel(), request.expenseDate());
                 Payment credit = paymentRepository.save(Payment.builder()
                         .roomId(roomId)
                         .member(payer)
                         .amountPaise(request.totalAmountPaise())
                         .bucket(bucket)
+                        .billingMonth(creditMonth)
                         .method(PaymentMethod.CASH)
                         .status(TransferStatus.VERIFIED)
                         .paidAt(now)

@@ -47,7 +47,10 @@ void main() async {
     roomRepository: roomRepository,
     tokenStorage: tokenStorage,
   );
-  final ledgerController = LedgerController(repo: ledgerRepository);
+  final ledgerController = LedgerController(
+    repo: ledgerRepository,
+    roomLifeRepo: roomLifeRepository,
+  );
 
   runApp(
     MultiProvider(

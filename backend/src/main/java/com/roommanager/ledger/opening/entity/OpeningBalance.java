@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.UUID;
 
+import com.roommanager.ledger.model.BillingMonthUtil;
 import com.roommanager.ledger.model.OpeningBalanceCategory;
 import com.roommanager.room.entity.Member;
 
@@ -54,6 +55,9 @@ public class OpeningBalance {
     @Column(name = "as_of_date", nullable = false)
     private LocalDate asOfDate;
 
+    @Column(name = "billing_month", length = 7)
+    private String billingMonth;
+
     @Column(nullable = false, length = 500)
     private String note;
 
@@ -86,6 +90,9 @@ public class OpeningBalance {
         }
         if (this.createdAt == null) {
             this.createdAt = now;
+        }
+        if (this.billingMonth == null || this.billingMonth.isBlank()) {
+            this.billingMonth = BillingMonthUtil.fromDate(this.asOfDate);
         }
         this.updatedAt = now;
     }

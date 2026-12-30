@@ -19,6 +19,9 @@ public record CreatePaymentRequest(
 
         PaymentBucket bucket,
 
+        @Size(max = 7, message = "Billing month must be YYYY-MM")
+        String billingMonth,
+
         @NotNull(message = "Payment method is required")
         PaymentMethod method,
 
@@ -36,6 +39,7 @@ public record CreatePaymentRequest(
         Boolean autoVerify
 ) {
     public CreatePaymentRequest {
+        billingMonth = billingMonth == null || billingMonth.isBlank() ? null : billingMonth.trim();
         transactionRef = transactionRef == null || transactionRef.isBlank() ? null : transactionRef.trim();
         proofUrl = proofUrl == null || proofUrl.isBlank() ? null : proofUrl.trim();
         note = note == null || note.isBlank() ? null : note.trim();

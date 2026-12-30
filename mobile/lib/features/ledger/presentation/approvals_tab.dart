@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../../core/network/api_client.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/utils/bucket_style.dart';
 import '../../../core/utils/money.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/section_card.dart';
@@ -91,10 +92,15 @@ class ApprovalsTab extends StatelessWidget {
                           const SizedBox(height: 6),
                           Wrap(
                             spacing: 6,
+                            runSpacing: 4,
                             children: [
                               StatusPill.warning('PAYMENT'),
                               StatusPill.neutral(p.method),
-                              StatusPill.brand(p.bucket),
+                              StatusPill.brand(BucketStyle.of(p.bucket).label),
+                              if (p.billingMonth != null && p.billingMonth!.isNotEmpty)
+                                StatusPill.neutral('For ${BucketStyle.formatMonth(p.billingMonth)}'),
+                              if (BucketStyle.isFutureMonth(p.billingMonth))
+                                StatusPill.advance('ADVANCE'),
                             ],
                           ),
                           if (p.transactionRef != null) ...[
@@ -180,8 +186,12 @@ class ApprovalsTab extends StatelessWidget {
                           const SizedBox(height: 6),
                           Wrap(
                             spacing: 6,
+                            runSpacing: 4,
                             children: [
                               StatusPill.advance('TAKE BACK'),
+                              StatusPill.brand(BucketStyle.of(r.bucket).label),
+                              if (r.billingMonth != null && r.billingMonth!.isNotEmpty)
+                                StatusPill.neutral('For ${BucketStyle.formatMonth(r.billingMonth)}'),
                               StatusPill.neutral(r.method),
                             ],
                           ),
