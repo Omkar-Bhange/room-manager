@@ -181,6 +181,7 @@ class DashboardTab extends StatelessWidget {
                 const SizedBox(height: 8),
                 _MyBucketGrid(
                   summary: myBalance.summary,
+                  monthHighlights: myBalance.bucketMonthHighlights,
                   onTapBucket: (bucketKey) => _openMemberDetail(
                     context,
                     myBalance!,
@@ -520,10 +521,12 @@ class _DutyBadge extends StatelessWidget {
 class _MyBucketGrid extends StatelessWidget {
   const _MyBucketGrid({
     required this.summary,
+    this.monthHighlights = const [],
     required this.onTapBucket,
   });
 
   final MemberLedgerSummary summary;
+  final List<BucketMonthTag> monthHighlights;
   final ValueChanged<String> onTapBucket;
 
   @override
@@ -542,7 +545,7 @@ class _MyBucketGrid extends StatelessWidget {
         crossAxisCount: 2,
         crossAxisSpacing: 10,
         mainAxisSpacing: 10,
-        childAspectRatio: 1.75,
+        childAspectRatio: 1.48,
       ),
       itemBuilder: (_, i) {
         final key = keys[i];
@@ -554,6 +557,13 @@ class _MyBucketGrid extends StatelessWidget {
           'ADVANCE_CREDIT' => (Money.formatPaise(net.abs()), 'Advance', AppColors.advance),
           _ => ('₹0.00', 'Settled', AppColors.settled),
         };
+        final matchingMonths = monthHighlights.where((m) => m.bucket == key).toList();
+        final monthCaption = matchingMonths.isEmpty
+            ? null
+            : matchingMonths
+                .take(2)
+                .map((m) => '${m.monthLabel}: ${m.netPaise > 0 ? 'Due' : 'Adv'}')
+                .join(' · ');
 
         return SectionCard(
           onTap: () => onTapBucket(key),
@@ -582,30 +592,48 @@ class _MyBucketGrid extends StatelessWidget {
                   ),
                 ],
               ),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Flexible(
-                    child: Text(
-                      valueText,
-                      style: TextStyle(
-                        fontSize: 16.5,
-                        fontWeight: FontWeight.w800,
-                        color: statusColor,
-                        fontFeatures: const [FontFeature.tabularFigures()],
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          valueText,
+                          style: TextStyle(
+                            fontSize: 16.5,
+                            fontWeight: FontWeight.w800,
+                            color: statusColor,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
+                      Text(
+                        statusText,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: statusColor,
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (monthCaption != null) ...[
+                    const SizedBox(height: 3),
+                    Text(
+                      monthCaption,
+                      style: const TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.textMuted,
+                      ),
+                      maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
-                  ),
-                  Text(
-                    statusText,
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: statusColor,
-                    ),
-                  ),
+                  ],
                 ],
               ),
             ],
@@ -844,6 +872,38 @@ class _MemberHeroCard extends StatelessWidget {
             Text(
               'Also holding ${Money.formatPaise(s.totalBucketAdvancePaise)} separate advance credit',
               style: const TextStyle(color: Color(0xFFBFDBFE), fontSize: 12.5, fontWeight: FontWeight.w700),
+            ),
+          ],
+          if (balance.bucketMonthHighlights.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: balance.bucketMonthHighlights.take(6).map((h) {
+                final isDue = h.netPaise > 0;
+                return Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(
+                      color: isDue
+                          ? const Color(0xFFFCA5A5).withValues(alpha: 0.5)
+                          : const Color(0xFF93C5FD).withValues(alpha: 0.5),
+                    ),
+                  ),
+                  child: Text(
+                    '${BucketStyle.of(h.bucket).shortLabel} · ${h.monthLabel}: '
+                    '${Money.formatPaise(h.netPaise.abs())} ${isDue ? 'Due' : 'Adv'}',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      fontFeatures: [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                );
+              }).toList(),
             ),
           ],
           if (s.pendingPaymentsPaise > 0) ...[

@@ -135,6 +135,33 @@ class MemberLedgerSummary {
       );
 }
 
+class BucketMonthTag {
+  const BucketMonthTag({
+    required this.bucket,
+    required this.bucketLabel,
+    required this.billingMonth,
+    required this.monthLabel,
+    required this.netPaise,
+    required this.isAdvanceMonth,
+  });
+
+  final String bucket;
+  final String bucketLabel;
+  final String billingMonth;
+  final String monthLabel;
+  final int netPaise;
+  final bool isAdvanceMonth;
+
+  factory BucketMonthTag.fromJson(Map<String, dynamic> json) => BucketMonthTag(
+        bucket: json['bucket'] as String,
+        bucketLabel: json['bucketLabel'] as String? ?? json['bucket'] as String,
+        billingMonth: json['billingMonth'] as String,
+        monthLabel: json['monthLabel'] as String? ?? json['billingMonth'] as String,
+        netPaise: (json['netPaise'] as num? ?? 0).toInt(),
+        isAdvanceMonth: json['isAdvanceMonth'] as bool? ?? false,
+      );
+}
+
 class MemberBalance {
   const MemberBalance({
     required this.memberId,
@@ -146,6 +173,7 @@ class MemberBalance {
     required this.usesDailyParcel,
     required this.active,
     required this.summary,
+    this.bucketMonthHighlights = const [],
   });
 
   final String memberId;
@@ -157,6 +185,7 @@ class MemberBalance {
   final bool usesDailyParcel;
   final bool active;
   final MemberLedgerSummary summary;
+  final List<BucketMonthTag> bucketMonthHighlights;
 
   factory MemberBalance.fromJson(Map<String, dynamic> json) => MemberBalance(
         memberId: json['memberId'] as String,
@@ -168,6 +197,9 @@ class MemberBalance {
         usesDailyParcel: json['usesDailyParcel'] as bool? ?? false,
         active: json['active'] as bool? ?? true,
         summary: MemberLedgerSummary.fromJson(json['summary'] as Map<String, dynamic>),
+        bucketMonthHighlights: (json['bucketMonthHighlights'] as List<dynamic>? ?? const [])
+            .map((e) => BucketMonthTag.fromJson(e as Map<String, dynamic>))
+            .toList(),
       );
 }
 

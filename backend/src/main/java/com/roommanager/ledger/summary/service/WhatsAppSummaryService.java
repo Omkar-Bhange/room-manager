@@ -94,6 +94,10 @@ public class WhatsAppSummaryService {
     }
 
     private static String formatStatus(MemberLedgerSummary s) {
+        if (s.totalBucketDuePaise() > 0 && s.totalBucketAdvancePaise() > 0) {
+            return "Due " + MoneyFormatter.formatInr(s.totalBucketDuePaise())
+                    + " | Separate Advance " + MoneyFormatter.formatInr(s.totalBucketAdvancePaise());
+        }
         return switch (s.balanceStatus()) {
             case OWES -> "Due " + MoneyFormatter.formatInr(s.amountDuePaise());
             case SETTLED -> "Settled (₹0.00)";

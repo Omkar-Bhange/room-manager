@@ -26,6 +26,7 @@ import com.roommanager.ledger.balance.dto.MemberLedgerDetailResponse.MemberMonth
 import com.roommanager.ledger.balance.dto.MemberLedgerDetailResponse.MemberStatementItem;
 import com.roommanager.ledger.balance.dto.MemberLedgerDetailResponse.MemberWeekSummary;
 import com.roommanager.ledger.engine.MemberLedgerSummary;
+import com.roommanager.ledger.engine.MoneyFormatter;
 import com.roommanager.ledger.expense.entity.Expense;
 import com.roommanager.ledger.expense.entity.ExpenseSplit;
 import com.roommanager.ledger.expense.repository.ExpenseSplitRepository;
@@ -135,7 +136,8 @@ public class MemberLedgerDetailService {
                     ob.getNote(),
                     ob.getProofUrl(),
                     ob.getAsOfDate(),
-                    ob.getAsOfDate().atStartOfDay(ZoneOffset.UTC).toInstant()
+                    ob.getAsOfDate().atStartOfDay(ZoneOffset.UTC).toInstant(),
+                    null, null, null
             ));
         }
 
@@ -165,7 +167,8 @@ public class MemberLedgerDetailService {
                     active ? e.getNote() : e.getVoidReason(),
                     e.getProofUrl(),
                     e.getExpenseDate(),
-                    e.getCreatedAt()
+                    e.getCreatedAt(),
+                    null, null, null
             ));
             if (active && e.getCategory() == ExpenseCategory.COOKING) {
                 LocalDate wkStart = e.getExpenseDate().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
@@ -212,7 +215,8 @@ public class MemberLedgerDetailService {
                     note,
                     p.getProofUrl(),
                     p.getPaidAt().atZone(ZoneOffset.UTC).toLocalDate(),
-                    p.getPaidAt()
+                    p.getPaidAt(),
+                    null, null, null
             ));
 
             if (verified && p.getNote() != null && p.getNote().startsWith("Out-of-pocket purchase:")) {
@@ -255,7 +259,8 @@ public class MemberLedgerDetailService {
                     note,
                     r.getProofUrl(),
                     r.getRefundedAt().atZone(ZoneOffset.UTC).toLocalDate(),
-                    r.getRefundedAt()
+                    r.getRefundedAt(),
+                    null, null, null
             ));
         }
 
@@ -289,11 +294,63 @@ public class MemberLedgerDetailService {
                     active ? t.getNote() : t.getVoidReason(),
                     null,
                     t.getTransferDate(),
-                    t.getCreatedAt()
+                    t.getCreatedAt(),
+                    null, null, null
             ));
         }
 
-        entries.sort(Comparator.comparing(MemberStatementItem::occurredAt).reversed());
+        // Compute chronological per-category running passbook balances (oldest -> newest)
+        entries.sort(Comparator.comparing(MemberStatementItem::occurredAt));
+        Map<AccountBucket, Long> runningByBucket = new HashMap<>();
+        List<MemberStatementItem> withPassbook = new ArrayList<>(entries.size());
+        for (MemberStatementItem item : entries) {
+            boolean voidedOrPending = "VOIDED".equals(item.status())
+                    || "REJECTED".equals(item.status())
+                    || "PENDING".equals(item.status());
+            if (voidedOrPending) {
+                withPassbook.add(item);
+                continue;
+            }
+            if ("TRANSFER".equals(item.entryType())) {
+                String[] parts = item.category().split("->");
+                if (parts.length == 2) {
+                    AccountBucket from = AccountBucket.valueOf(parts[0]);
+                    AccountBucket to = AccountBucket.valueOf(parts[1]);
+                    long fromBefore = runningByBucket.getOrDefault(from, 0L);
+                    long fromAfter = fromBefore + item.memberSharePaise();
+                    long toBefore = runningByBucket.getOrDefault(to, 0L);
+                    long toAfter = toBefore - item.memberSharePaise();
+                    runningByBucket.put(from, fromAfter);
+                    runningByBucket.put(to, toAfter);
+                    String summaryText = from.label() + ": " + formatBal(fromBefore) + " → " + formatBal(fromAfter)
+                            + "  |  " + to.label() + ": " + formatBal(toBefore) + " → " + formatBal(toAfter);
+                    withPassbook.add(new MemberStatementItem(
+                            item.id(), item.entryType(), item.category(), item.billingMonth(),
+                            item.monthLabel(), item.isAdvance(), item.title(), item.totalBillPaise(),
+                            item.memberSharePaise(), item.signedEffectPaise(), item.splitCount(),
+                            item.status(), item.note(), item.proofUrl(), item.date(), item.occurredAt(),
+                            fromBefore, fromAfter, summaryText
+                    ));
+                    continue;
+                }
+            }
+            AccountBucket bucket = parseBucketSafe(item.category());
+            long before = runningByBucket.getOrDefault(bucket, 0L);
+            long after = before + item.signedEffectPaise();
+            runningByBucket.put(bucket, after);
+            String summaryText = bucket.label() + " Bal: " + formatBal(before) + " → " + formatBal(after);
+            withPassbook.add(new MemberStatementItem(
+                    item.id(), item.entryType(), item.category(), item.billingMonth(),
+                    item.monthLabel(), item.isAdvance(), item.title(), item.totalBillPaise(),
+                    item.memberSharePaise(), item.signedEffectPaise(), item.splitCount(),
+                    item.status(), item.note(), item.proofUrl(), item.date(), item.occurredAt(),
+                    before, after, summaryText
+            ));
+        }
+
+        // Display newest first
+        withPassbook.sort(Comparator.comparing(MemberStatementItem::occurredAt).reversed());
+        entries = withPassbook;
 
         List<LocalDate> sortedWeeks = new ArrayList<>(weekStats.keySet());
         sortedWeeks.sort(Comparator.reverseOrder());
@@ -350,6 +407,24 @@ public class MemberLedgerDetailService {
                 monthlyBreakdown,
                 entries
         );
+    }
+
+    private static AccountBucket parseBucketSafe(String name) {
+        try {
+            return AccountBucket.valueOf(name);
+        } catch (IllegalArgumentException ex) {
+            return AccountBucket.GENERAL;
+        }
+    }
+
+    private static String formatBal(long netPaise) {
+        if (netPaise > 0) {
+            return MoneyFormatter.formatInr(netPaise) + " due";
+        }
+        if (netPaise < 0) {
+            return MoneyFormatter.formatInr(Math.abs(netPaise)) + " adv";
+        }
+        return "₹0.00";
     }
 
     private static String monthKey(String month, AccountBucket bucket) {

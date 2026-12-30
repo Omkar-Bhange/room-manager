@@ -94,6 +94,9 @@ class MemberStatementItem {
     this.proofUrl,
     required this.date,
     required this.occurredAt,
+    this.balanceBeforePaise,
+    this.balanceAfterPaise,
+    this.runningBalanceSummary,
   });
 
   final String id;
@@ -112,6 +115,9 @@ class MemberStatementItem {
   final String? proofUrl;
   final DateTime date;
   final DateTime occurredAt;
+  final int? balanceBeforePaise;
+  final int? balanceAfterPaise;
+  final String? runningBalanceSummary;
 
   factory MemberStatementItem.fromJson(Map<String, dynamic> json) => MemberStatementItem(
         id: json['id'] as String,
@@ -130,6 +136,9 @@ class MemberStatementItem {
         proofUrl: json['proofUrl'] as String?,
         date: DateTime.parse(json['date'] as String),
         occurredAt: DateTime.parse(json['occurredAt'] as String),
+        balanceBeforePaise: (json['balanceBeforePaise'] as num?)?.toInt(),
+        balanceAfterPaise: (json['balanceAfterPaise'] as num?)?.toInt(),
+        runningBalanceSummary: json['runningBalanceSummary'] as String?,
       );
 }
 

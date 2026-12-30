@@ -26,11 +26,34 @@ class HistoryTab extends StatefulWidget {
 
 class _HistoryTabState extends State<HistoryTab> {
   static const _filters = [null, 'EXPENSE', 'PAYMENT', 'TRANSFER', 'REFUND', 'OPENING_BALANCE'];
+  late bool _onlyMine;
   String? _selectedType;
+
+  @override
+  void initState() {
+    super.initState();
+    // Roommates default to their own history; Manager defaults to full room history.
+    _onlyMine = !widget.room.isManager;
+    if (_onlyMine) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _applyFilter(_selectedType);
+      });
+    }
+  }
+
+  Future<void> _setScope(bool onlyMine) async {
+    if (_onlyMine == onlyMine) return;
+    setState(() => _onlyMine = onlyMine);
+    await _applyFilter(_selectedType);
+  }
 
   Future<void> _applyFilter(String? type) async {
     setState(() => _selectedType = type);
-    await context.read<LedgerController>().loadTimelineFiltered(widget.room.id, type: type);
+    await context.read<LedgerController>().loadTimelineFiltered(
+          widget.room.id,
+          memberId: _onlyMine ? widget.room.myMemberId : null,
+          type: type,
+        );
   }
 
   Future<void> _voidEntry(LedgerTimelineEntry entry) async {
@@ -76,9 +99,34 @@ class _HistoryTabState extends State<HistoryTab> {
         constraints: const BoxConstraints(maxWidth: 720),
         child: Column(
           children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 10, 18, 2),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: SegmentedButton<bool>(
+                      segments: const [
+                        ButtonSegment<bool>(
+                          value: true,
+                          label: Text('My History'),
+                          icon: Icon(Icons.person_outline_rounded, size: 17),
+                        ),
+                        ButtonSegment<bool>(
+                          value: false,
+                          label: Text('All Room'),
+                          icon: Icon(Icons.groups_outlined, size: 17),
+                        ),
+                      ],
+                      selected: {_onlyMine},
+                      onSelectionChanged: (s) => _setScope(s.first),
+                    ),
+                  ),
+                ],
+              ),
+            ),
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.fromLTRB(18, 10, 18, 6),
+              padding: const EdgeInsets.fromLTRB(18, 8, 18, 6),
               child: Row(
                 children: _filters.map((type) {
                   final label = type == null ? 'All' : type.replaceAll('_', ' ');

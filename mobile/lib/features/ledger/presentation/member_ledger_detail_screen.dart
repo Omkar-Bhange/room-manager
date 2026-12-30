@@ -741,6 +741,26 @@ class _StatementTabState extends State<_StatementTab> {
                                         const SizedBox(height: 4),
                                         Text(e.note!, style: const TextStyle(fontSize: 12.2, color: AppColors.textSecondary)),
                                       ],
+                                      if (e.runningBalanceSummary != null &&
+                                          e.runningBalanceSummary!.isNotEmpty) ...[
+                                        const SizedBox(height: 6),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                          decoration: BoxDecoration(
+                                            color: AppColors.surfaceMuted,
+                                            borderRadius: BorderRadius.circular(8),
+                                          ),
+                                          child: Text(
+                                            e.runningBalanceSummary!,
+                                            style: const TextStyle(
+                                              fontSize: 11.2,
+                                              fontWeight: FontWeight.w700,
+                                              color: AppColors.textSecondary,
+                                              fontFeatures: [FontFeature.tabularFigures()],
+                                            ),
+                                          ),
+                                        ),
+                                      ],
                                     ],
                                   ),
                                 ),

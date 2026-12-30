@@ -199,7 +199,7 @@ class Phase5FeaturesIntegrationTest {
                         .header("Authorization", "Bearer " + outsiderToken))
                 .andExpect(status().isForbidden());
 
-        // WhatsApp room & member summaries (Rahul net = 500 + 1500 - 1000 = ₹1000.00 due)
+        // WhatsApp room & member summaries (separate buckets: Rent Due ₹1500, General Advance ₹500)
         MvcResult roomSummary = mockMvc.perform(get("/api/v1/rooms/" + roomId + "/summary/whatsapp")
                         .header("Authorization", "Bearer " + managerToken))
                 .andExpect(status().isOk())
@@ -207,7 +207,9 @@ class Phase5FeaturesIntegrationTest {
         assertThat(objectMapper.readTree(roomSummary.getResponse().getContentAsString()).get("message").asString())
                 .contains("Room 302")
                 .contains("Rahul")
-                .contains("₹1000.00");
+                .contains("Due ₹1500.00 | Separate Advance ₹500.00")
+                .contains("Total To Collect: ₹3000.00")
+                .contains("Advance Credit Held: ₹500.00");
 
         MvcResult memberSummary = mockMvc.perform(get("/api/v1/rooms/" + roomId + "/summary/whatsapp/" + rahulMemberId)
                         .header("Authorization", "Bearer " + rahulToken))
@@ -217,7 +219,7 @@ class Phase5FeaturesIntegrationTest {
                 .contains("Opening Balance: ₹500.00")
                 .contains("Rent: ₹1500.00")
                 .contains("Verified Paid: -₹1000.00")
-                .contains("Due ₹1000.00");
+                .contains("Due ₹1500.00 | Separate Advance ₹500.00");
     }
 
     @Test

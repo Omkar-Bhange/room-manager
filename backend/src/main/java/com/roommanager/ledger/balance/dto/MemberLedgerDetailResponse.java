@@ -65,7 +65,10 @@ public record MemberLedgerDetailResponse(
             String note,
             String proofUrl,
             LocalDate date,
-            Instant occurredAt
+            Instant occurredAt,
+            Long balanceBeforePaise,
+            Long balanceAfterPaise,
+            String runningBalanceSummary
     ) {
     }
 }

@@ -598,7 +598,8 @@ class _TransferBucketSheetState extends State<TransferBucketSheet> {
   late String _memberId;
   late String _fromBucket;
   late String _toBucket;
-  String _month = BucketStyle.currentMonth();
+  String _fromMonth = BucketStyle.currentMonth();
+  String _toMonth = BucketStyle.currentMonth();
   bool _isBusy = false;
   String? _error;
 
@@ -646,8 +647,8 @@ class _TransferBucketSheetState extends State<TransferBucketSheet> {
             fromBucket: _fromBucket,
             toBucket: _toBucket,
             amountPaise: amountPaise,
-            fromMonth: _month,
-            toMonth: _month,
+            fromMonth: _fromMonth,
+            toMonth: _toMonth,
             note: _noteCtrl.text.trim(),
           );
       if (mounted) Navigator.of(context).pop(true);
@@ -770,9 +771,15 @@ class _TransferBucketSheetState extends State<TransferBucketSheet> {
               ],
               const SizedBox(height: 12),
               BillingMonthSelector(
-                label: 'Adjustment month',
-                selectedMonth: _month,
-                onChanged: (m) => setState(() => _month = m),
+                label: 'Take from month (${fromMeta.shortLabel})',
+                selectedMonth: _fromMonth,
+                onChanged: (m) => setState(() => _fromMonth = m),
+              ),
+              const SizedBox(height: 10),
+              BillingMonthSelector(
+                label: 'Apply to month (${toMeta.shortLabel})',
+                selectedMonth: _toMonth,
+                onChanged: (m) => setState(() => _toMonth = m),
               ),
               const SizedBox(height: 12),
               AppTextField(
@@ -781,12 +788,41 @@ class _TransferBucketSheetState extends State<TransferBucketSheet> {
                 hint: 'e.g. 400',
                 prefixIcon: Icons.currency_rupee_rounded,
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                onChanged: (_) => setState(() {}),
                 validator: (v) {
                   final p = Money.parseRupeesToPaise(v ?? '');
                   if (p == null || p <= 0) return 'Enter a valid amount';
                   return null;
                 },
               ),
+              if (fromB != null) ...[
+                Builder(builder: (_) {
+                  final typedPaise = Money.parseRupeesToPaise(_amountCtrl.text) ?? 0;
+                  if (typedPaise <= 0 || typedPaise <= fromB.advanceCreditPaise) {
+                    return const SizedBox.shrink();
+                  }
+                  final resultingDue = fromB.netBalancePaise + typedPaise;
+                  return Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: AppColors.warningSoft,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: AppColors.warning.withValues(alpha: 0.35)),
+                      ),
+                      child: Text(
+                        fromB.advanceCreditPaise > 0
+                            ? '${fromMeta.label} only has ${Money.formatPaise(fromB.advanceCreditPaise)} advance. '
+                              'Moving ${Money.formatPaise(typedPaise)} will leave ${Money.formatPaise(resultingDue)} Due in ${fromMeta.shortLabel}.'
+                            : '${fromMeta.label} has no advance credit. '
+                              'Moving ${Money.formatPaise(typedPaise)} out will make ${fromMeta.shortLabel} ${Money.formatPaise(resultingDue)} Due.',
+                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.warning),
+                      ),
+                    ),
+                  );
+                }),
+              ],
               const SizedBox(height: 12),
               AppTextField(
                 label: 'Reason / Note',

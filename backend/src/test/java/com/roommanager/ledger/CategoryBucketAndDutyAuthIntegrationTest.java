@@ -137,6 +137,17 @@ class CategoryBucketAndDutyAuthIntegrationTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.billingMonth").value(nextMonth));
 
+        // Room dashboard Total To Collect MUST stay ₹400 (NOT drop to ₹0 when advance rent is added!)
+        // AND expose exact per-bucket, per-month highlights for the roommate dashboard!
+        mockMvc.perform(get("/api/v1/rooms/" + roomId + "/balances")
+                        .header("Authorization", "Bearer " + managerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalToCollectPaise").value(40000))
+                .andExpect(jsonPath("$.totalAdvanceCreditPaise").value(170000))
+                .andExpect(jsonPath("$.netRoomPositionPaise").value(-130000))
+                .andExpect(jsonPath("$.members[?(@.name=='Rahul')].bucketMonthHighlights[?(@.bucket=='RENT')].billingMonth").value(nextMonth))
+                .andExpect(jsonPath("$.members[?(@.name=='Rahul')].bucketMonthHighlights[?(@.bucket=='COOKING')].netPaise").value(40000));
+
         // Verify separate buckets: COOKING is still +₹400 DUE, RENT is -₹1,700 ADVANCE!
         mockMvc.perform(get("/api/v1/rooms/" + roomId + "/members/" + rahulId + "/ledger-detail")
                         .header("Authorization", "Bearer " + rahulToken))
@@ -147,7 +158,9 @@ class CategoryBucketAndDutyAuthIntegrationTest {
                 .andExpect(jsonPath("$.summary.bucketBalances[?(@.bucket=='COOKING')].amountDuePaise").value(40000))
                 .andExpect(jsonPath("$.summary.bucketBalances[?(@.bucket=='RENT')].advanceCreditPaise").value(170000))
                 .andExpect(jsonPath("$.entries[?(@.entryType=='PAYMENT')].isAdvance").value(true))
-                .andExpect(jsonPath("$.entries[?(@.entryType=='PAYMENT')].billingMonth").value(nextMonth));
+                .andExpect(jsonPath("$.entries[?(@.entryType=='PAYMENT')].billingMonth").value(nextMonth))
+                .andExpect(jsonPath("$.entries[?(@.entryType=='PAYMENT')].runningBalanceSummary").value("Room Rent Bal: ₹0.00 → ₹1700.00 adv"))
+                .andExpect(jsonPath("$.entries[?(@.entryType=='EXPENSE')].runningBalanceSummary").value("Cooking Bal: ₹0.00 → ₹400.00 due"));
 
         // Trying to withdraw ₹400 advance from COOKING fails because the advance is in RENT!
         mockMvc.perform(post("/api/v1/rooms/" + roomId + "/refunds")
