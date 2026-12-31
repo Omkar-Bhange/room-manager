@@ -164,7 +164,7 @@ class _MemberLedgerDetailScreenState extends State<MemberLedgerDetailScreen> {
   }
 }
 
-class _AccountsTab extends StatelessWidget {
+class _AccountsTab extends StatefulWidget {
   const _AccountsTab({
     required this.detail,
     this.room,
@@ -180,18 +180,130 @@ class _AccountsTab extends StatelessWidget {
   final Future<void> Function() onRefresh;
 
   @override
+  State<_AccountsTab> createState() => _AccountsTabState();
+}
+
+class _AccountsViewBucket {
+  const _AccountsViewBucket({
+    required this.bucket,
+    required this.openingPaise,
+    required this.chargesPaise,
+    required this.verifiedPaymentsPaise,
+    required this.verifiedRefundsPaise,
+    required this.transfersOutPaise,
+    required this.transfersInPaise,
+    required this.netPaise,
+  });
+
+  final String bucket;
+  final int openingPaise;
+  final int chargesPaise;
+  final int verifiedPaymentsPaise;
+  final int verifiedRefundsPaise;
+  final int transfersOutPaise;
+  final int transfersInPaise;
+  final int netPaise;
+
+  String get balanceStatus =>
+      netPaise > 0 ? 'OWES' : (netPaise < 0 ? 'ADVANCE_CREDIT' : 'SETTLED');
+}
+
+class _AccountsTabState extends State<_AccountsTab> {
+  /// null = All Time (default so older unpaid dues are never hidden).
+  String? _selectedMonth;
+
+  @override
   Widget build(BuildContext context) {
+    final detail = widget.detail;
+    final room = widget.room;
+    final avatarFullUrl = widget.avatarFullUrl;
     final s = detail.summary;
-    final hasMixed = s.hasMixedBalances;
+
+    final availableMonths = detail.monthlyBreakdown
+        .map((m) => m.billingMonth)
+        .toSet()
+        .toList()
+      ..sort((a, b) => b.compareTo(a));
+
+    if (_selectedMonth != null && !availableMonths.contains(_selectedMonth)) {
+      _selectedMonth = null;
+    }
+
+    final List<_AccountsViewBucket> viewBuckets;
+    int totalOpening = 0;
+    int totalCharged = 0;
+    int totalPaid = 0;
+    int totalRefunds = 0;
+    int totalBucketDue = 0;
+    int totalBucketAdv = 0;
+    int netBalance = 0;
+
+    if (_selectedMonth == null) {
+      viewBuckets = s.bucketBalances
+          .map((b) => _AccountsViewBucket(
+                bucket: b.bucket,
+                openingPaise: b.openingBalancePaise,
+                chargesPaise: b.chargesPaise,
+                verifiedPaymentsPaise: b.verifiedPaymentsPaise,
+                verifiedRefundsPaise: b.verifiedRefundsPaise,
+                transfersOutPaise: b.transfersOutPaise,
+                transfersInPaise: b.transfersInPaise,
+                netPaise: b.netBalancePaise,
+              ))
+          .toList();
+      totalOpening = s.openingBalancePaise;
+      totalCharged = s.totalChargedPaise;
+      totalPaid = s.verifiedPaymentsPaise;
+      totalRefunds = s.verifiedRefundsPaise;
+      totalBucketDue = s.totalBucketDuePaise;
+      totalBucketAdv = s.totalBucketAdvancePaise;
+      netBalance = s.netBalancePaise;
+    } else {
+      final monthMap = <String, MemberMonthBucketSummary>{};
+      for (final r in detail.monthlyBreakdown) {
+        if (r.billingMonth == _selectedMonth) {
+          monthMap[r.bucket] = r;
+        }
+      }
+      viewBuckets = BucketStyle.allKeys.map((key) {
+        final r = monthMap[key];
+        final net = r?.netPaise ?? 0;
+        totalOpening += r?.openingPaise ?? 0;
+        totalCharged += r?.chargesPaise ?? 0;
+        totalPaid += r?.verifiedPaymentsPaise ?? 0;
+        totalRefunds += r?.verifiedRefundsPaise ?? 0;
+        if (net > 0) totalBucketDue += net;
+        if (net < 0) totalBucketAdv += net.abs();
+        netBalance += net;
+        return _AccountsViewBucket(
+          bucket: key,
+          openingPaise: r?.openingPaise ?? 0,
+          chargesPaise: r?.chargesPaise ?? 0,
+          verifiedPaymentsPaise: r?.verifiedPaymentsPaise ?? 0,
+          verifiedRefundsPaise: r?.verifiedRefundsPaise ?? 0,
+          transfersOutPaise: r?.transfersOutPaise ?? 0,
+          transfersInPaise: r?.transfersInPaise ?? 0,
+          netPaise: net,
+        );
+      }).toList();
+    }
+
+    final hasMixed = totalBucketDue > 0 && totalBucketAdv > 0;
+    final balanceStatus =
+        netBalance > 0 ? 'OWES' : (netBalance < 0 ? 'ADVANCE_CREDIT' : 'SETTLED');
     final (accent, statusLabel) = hasMixed
         ? (const Color(0xFF0F4C5C), 'Split Accounts')
-        : switch (s.balanceStatus) {
+        : switch (balanceStatus) {
             'OWES' => (AppColors.due, 'Owes Manager'),
             'ADVANCE_CREDIT' => (AppColors.advance, 'Advance Credit'),
             _ => (AppColors.settled, 'All Settled'),
           };
     final isManager = room?.isManager ?? false;
     final isSelf = room?.myMemberId == detail.memberId;
+    final selectedMonthLabel =
+        _selectedMonth == null ? 'All Time' : BucketStyle.formatMonth(_selectedMonth);
+    final isAdvanceSelected =
+        _selectedMonth != null && BucketStyle.isFutureMonth(_selectedMonth);
 
     return Center(
       child: ConstrainedBox(
@@ -199,6 +311,38 @@ class _AccountsTab extends StatelessWidget {
         child: ListView(
           padding: const EdgeInsets.all(18),
           children: [
+            if (availableMonths.isNotEmpty) ...[
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: ChoiceChip(
+                        label: const Text('All Time'),
+                        selected: _selectedMonth == null,
+                        selectedColor: AppColors.primarySoft,
+                        onSelected: (_) => setState(() => _selectedMonth = null),
+                      ),
+                    ),
+                    ...availableMonths.map((m) {
+                      final sel = _selectedMonth == m;
+                      final adv = BucketStyle.isFutureMonth(m);
+                      return Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: ChoiceChip(
+                          label: Text(BucketStyle.formatMonth(m)),
+                          selected: sel,
+                          selectedColor: adv ? AppColors.advanceSoft : AppColors.primarySoft,
+                          onSelected: (_) => setState(() => _selectedMonth = m),
+                        ),
+                      );
+                    }),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
             Container(
               padding: const EdgeInsets.all(20),
               decoration: BoxDecoration(
@@ -214,7 +358,7 @@ class _AccountsTab extends StatelessWidget {
                   CircleAvatar(
                     radius: 28,
                     backgroundColor: Colors.white24,
-                    backgroundImage: avatarFullUrl != null ? NetworkImage(avatarFullUrl!) : null,
+                    backgroundImage: avatarFullUrl != null ? NetworkImage(avatarFullUrl) : null,
                     child: avatarFullUrl == null
                         ? Text(
                             detail.name.isNotEmpty ? detail.name[0].toUpperCase() : '?',
@@ -227,13 +371,39 @@ class _AccountsTab extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(statusLabel.toUpperCase(),
-                            style: const TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 1)),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                              '$statusLabel · $selectedMonthLabel'.toUpperCase(),
+                              style: const TextStyle(
+                                color: Colors.white70,
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0.9,
+                              ),
+                            ),
+                            if (isAdvanceSelected)
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                                decoration: BoxDecoration(
+                                  color: Colors.white24,
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: const Text(
+                                  'ADVANCE',
+                                  style: TextStyle(color: Colors.white, fontSize: 9.5, fontWeight: FontWeight.w800),
+                                ),
+                              ),
+                          ],
+                        ),
                         const SizedBox(height: 4),
                         Text(
                           hasMixed
-                              ? 'Due ${Money.formatPaise(s.totalBucketDuePaise)}'
-                              : Money.formatPaise(s.netBalancePaise.abs()),
+                              ? 'Due ${Money.formatPaise(totalBucketDue)}'
+                              : Money.formatPaise(netBalance.abs()),
                           style: const TextStyle(
                             color: Colors.white,
                             fontSize: 26,
@@ -243,7 +413,7 @@ class _AccountsTab extends StatelessWidget {
                         ),
                         if (hasMixed)
                           Text(
-                            'Advance held: ${Money.formatPaise(s.totalBucketAdvancePaise)} (separate)',
+                            'Advance held: ${Money.formatPaise(totalBucketAdv)} (separate)',
                             style: const TextStyle(color: Color(0xFFBFDBFE), fontSize: 12.2, fontWeight: FontWeight.w600),
                           ),
                         if (detail.phone != null && detail.phone!.isNotEmpty)
@@ -263,10 +433,10 @@ class _AccountsTab extends StatelessWidget {
                       onPressed: () async {
                         if (await RecordPaymentSheet.show(
                           context,
-                          room: room!,
+                          room: room,
                           initialMemberId: detail.memberId,
                         )) {
-                          await onRefresh();
+                          await widget.onRefresh();
                         }
                       },
                       icon: const Icon(Icons.payments_outlined, size: 17),
@@ -280,10 +450,10 @@ class _AccountsTab extends StatelessWidget {
                         onPressed: () async {
                           if (await TransferBucketSheet.show(
                             context,
-                            room: room!,
+                            room: room,
                             initialMemberId: detail.memberId,
                           )) {
-                            await onRefresh();
+                            await widget.onRefresh();
                           }
                         },
                         icon: const Icon(Icons.swap_horiz_rounded, size: 18),
@@ -295,25 +465,34 @@ class _AccountsTab extends StatelessWidget {
               ),
             ],
             const SizedBox(height: 18),
-            Text('Separate category accounts', style: Theme.of(context).textTheme.titleMedium),
+            Text(
+              _selectedMonth == null
+                  ? 'Separate category accounts (All Time)'
+                  : 'Accounts for $selectedMonthLabel',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
             const SizedBox(height: 4),
-            const Text(
-              'Each category keeps its own balance so advance rent never settles cooking or electricity automatically.',
-              style: TextStyle(fontSize: 12.2, color: AppColors.textMuted),
+            Text(
+              _selectedMonth == null
+                  ? 'Each category keeps its own balance so advance rent never settles cooking or electricity automatically.'
+                  : 'Showing only charges, payments, refunds, and transfers assigned to $selectedMonthLabel.',
+              style: const TextStyle(fontSize: 12.2, color: AppColors.textMuted),
             ),
             const SizedBox(height: 10),
-            ...s.bucketBalances.map((b) {
+            ...viewBuckets.map((b) {
               if (b.bucket == 'GENERAL' &&
-                  b.netBalancePaise == 0 &&
+                  b.netPaise == 0 &&
                   b.chargesPaise == 0 &&
                   b.verifiedPaymentsPaise == 0 &&
-                  b.openingBalancePaise == 0) {
+                  b.openingPaise == 0 &&
+                  b.transfersInPaise == 0 &&
+                  b.transfersOutPaise == 0) {
                 return const SizedBox.shrink();
               }
               final meta = BucketStyle.of(b.bucket);
               final (color, statusTag) = switch (b.balanceStatus) {
-                'OWES' => (AppColors.due, 'Due ${Money.formatPaise(b.amountDuePaise)}'),
-                'ADVANCE_CREDIT' => (AppColors.advance, 'Advance ${Money.formatPaise(b.advanceCreditPaise)}'),
+                'OWES' => (AppColors.due, 'Due ${Money.formatPaise(b.netPaise)}'),
+                'ADVANCE_CREDIT' => (AppColors.advance, 'Advance ${Money.formatPaise(b.netPaise.abs())}'),
                 _ => (AppColors.settled, 'Settled'),
               };
               return Padding(
@@ -353,8 +532,8 @@ class _AccountsTab extends StatelessWidget {
                         spacing: 12,
                         runSpacing: 4,
                         children: [
-                          if (b.openingBalancePaise != 0)
-                            Text('Opening: ${Money.formatPaise(b.openingBalancePaise, showPlusSign: true)}',
+                          if (b.openingPaise != 0)
+                            Text('Opening: ${Money.formatPaise(b.openingPaise, showPlusSign: true)}',
                                 style: const TextStyle(fontSize: 11.8, color: AppColors.textMuted)),
                           Text('Charged: ${Money.formatPaise(b.chargesPaise)}',
                               style: const TextStyle(fontSize: 11.8, color: AppColors.textSecondary)),
@@ -380,24 +559,27 @@ class _AccountsTab extends StatelessWidget {
             SectionCard(
               child: Column(
                 children: [
-                  _LineItem(label: 'Total opening balance', value: Money.formatPaise(s.openingBalancePaise, showPlusSign: true)),
+                  _LineItem(
+                    label: '$selectedMonthLabel opening balance',
+                    value: Money.formatPaise(totalOpening, showPlusSign: true),
+                  ),
                   const Divider(height: 18),
-                  _LineItem(label: 'Total charged', value: Money.formatPaise(s.totalChargedPaise)),
+                  _LineItem(label: '$selectedMonthLabel charged', value: Money.formatPaise(totalCharged)),
                   const Divider(height: 18),
                   _LineItem(
-                    label: 'Total verified paid',
-                    value: '-${Money.formatPaise(s.verifiedPaymentsPaise)}',
+                    label: '$selectedMonthLabel verified paid',
+                    value: '-${Money.formatPaise(totalPaid)}',
                     color: AppColors.settled,
                   ),
-                  if (s.verifiedRefundsPaise > 0) ...[
+                  if (totalRefunds > 0) ...[
                     const Divider(height: 18),
                     _LineItem(
-                      label: 'Total refunds / payouts',
-                      value: '+${Money.formatPaise(s.verifiedRefundsPaise)}',
+                      label: '$selectedMonthLabel refunds / payouts',
+                      value: '+${Money.formatPaise(totalRefunds)}',
                       color: AppColors.advance,
                     ),
                   ],
-                  if (s.pendingPaymentsPaise > 0) ...[
+                  if (_selectedMonth == null && s.pendingPaymentsPaise > 0) ...[
                     const Divider(height: 18),
                     _LineItem(
                       label: 'Pending approval',
@@ -410,7 +592,7 @@ class _AccountsTab extends StatelessWidget {
             ),
             const SizedBox(height: 16),
             FilledButton.icon(
-              onPressed: onWhatsApp,
+              onPressed: widget.onWhatsApp,
               style: FilledButton.styleFrom(
                 backgroundColor: AppColors.settled,
                 minimumSize: const Size.fromHeight(50),
